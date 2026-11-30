@@ -28,18 +28,20 @@ Affected endpoints and helpers:
 Supabase Cron is the scheduler only. Configure **five independent HTTP jobs**,
 one for each existing per-source Cloudflare Pages Function. A Cron job must
 invoke only one source, giving every sync a fresh Cloudflare Worker subrequest
-budget. The jobs are staggered and must not be replaced by one job that calls
-all sources, nor made concurrent.
+budget. Automatic synchronization runs daily from 07:00 until 18:00 WIB,
+with 18:00 excluded. Manual refresh and post-save refresh are available at any hour.
 
 | Job | Method and URL | Schedule (UTC) |
 | --- | --- | --- |
-| `inventory-kartu-stok` | `POST https://<domain>/api/sync/inventory/kartu-stok` | `0,30 * * * *` |
-| `inventory-barang-masuk` | `POST https://<domain>/api/sync/inventory/barang-masuk` | `3,33 * * * *` |
-| `inventory-barang-keluar` | `POST https://<domain>/api/sync/inventory/barang-keluar` | `8,38 * * * *` |
-| `inventory-rpl` | `POST https://<domain>/api/sync/inventory/rpl` | `13,43 * * * *` |
-| `inventory-bulky` | `POST https://<domain>/api/sync/inventory/bulky` | `16,46 * * * *` |
+| `inventory-kartu-stok` | `POST https://<domain>/api/sync/inventory/kartu-stok` | `* 0-10 * * *` |
+| `inventory-barang-masuk` | `POST https://<domain>/api/sync/inventory/barang-masuk` | `* 0-10 * * *` |
+| `inventory-barang-keluar` | `POST https://<domain>/api/sync/inventory/barang-keluar` | `* 0-10 * * *` |
+| `inventory-rpl` | `POST https://<domain>/api/sync/inventory/rpl` | `* 0-10 * * *` |
+| `inventory-bulky` | `POST https://<domain>/api/sync/inventory/bulky` | `* 0-10 * * *` |
 
-Set the following header on every job:
+NetSuite uses its own dispatch job with schedule `*/5 0-10 * * *` (UTC).
+
+Set the following header on every HTTP job:
 
 ```text
 Authorization: Bearer <INVENTORY_SYNC_SECRET>
@@ -100,7 +102,7 @@ above are unchanged.
    error.
 6. Create and enable all five Supabase Cron HTTP jobs using the table above.
    Inspect their first invocations and confirm there are exactly five enabled,
-   staggered schedules, no `/run` schedule, and no Cloudflare Cron Trigger.
+   working-hours schedules, no `/run` schedule, and no Cloudflare Cron Trigger.
 
 Record production timings after the smoke test and after a representative
 scheduled run:
@@ -112,11 +114,6 @@ scheduled run:
 | `barang_keluar` | `/api/sync/inventory/barang-keluar` | _record from production response_ |
 | `rpl` | `/api/sync/inventory/rpl` | _record from production response_ |
 | `bulky` | `/api/sync/inventory/bulky` | _record from production response_ |
-
-The schedules above allow 3 minutes after `kartu_stok`, 5 minutes after each
-heavy middle source, and 3 minutes after `rpl`. Increase the gap following any
-source whose observed high-percentile duration approaches its allotted gap;
-never start the next job while the previous heavy sync is likely to be active.
 
 There are no Supabase Edge Functions and no sync implementation in Supabase.
 Cloudflare Pages, Cloudflare API Functions, the shared inventory services, and

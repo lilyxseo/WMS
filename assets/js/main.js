@@ -483,7 +483,7 @@ if(!authHeaders.Authorization)return null;
 if(STARTUP_PREFETCH.promise)return STARTUP_PREFETCH.promise;
 cancelStartupPrefetch();const controller=new AbortController(),generation=STARTUP_PREFETCH.generation;STARTUP_PREFETCH.controller=controller;STARTUP_PREFETCH.startedAt=performance.now();startupDebug('authReadyMs');
 STARTUP_PREFETCH.promise=(async()=>{
-await checkInventoryVersion().catch(()=>null);
+await checkInventoryVersionDuringWorkHours()?.catch(()=>null);
 // Dashboard owns its requests. Startup prefetch must not race the route loader.
 const priority1=[{label:'barangMasukMs',run:s=>prefetchTransactionFirstPage('in',s)},{label:'barangKeluarMs',run:s=>prefetchTransactionFirstPage('out',s)}];
 await runPrefetchQueue(priority1,{concurrency:1,signal:controller.signal,generation});
@@ -1716,7 +1716,11 @@ console.error("Background refresh error",err);
 }
 function getLastSyncTs(){return Number(localStorage.getItem(CACHE_KEYS.lastSync)||0);}
 function shouldAutoSyncNow(){const ts=getLastSyncTs();return !ts||Date.now()-ts>=AUTO_SYNC_INTERVAL_MS;}
-function maybeAutoSync(){if(REFRESH_STATE.isRefreshing||isSyncing)return;if(shouldAutoSyncNow())syncData({force:true,silent:true});}
+function isInventoryAutoRefreshTime(now=Date.now()){
+const hour=new Date(now+7*60*60*1000).getUTCHours();
+return hour>=7&&hour<18;
+}
+function maybeAutoSync(){if(!isInventoryAutoRefreshTime()||REFRESH_STATE.isRefreshing||isSyncing)return;if(shouldAutoSyncNow())syncData({force:true,silent:true});}
 function startAutoSync(){
 maybeAutoSync();
 setInterval(maybeAutoSync,AUTO_SYNC_CHECK_INTERVAL_MS);
@@ -1768,15 +1772,18 @@ SPREADSHEET_LIVE_STATE.inFlight=true;SPREADSHEET_LIVE_STATE.checkedAt=now;
 const generation=authRequestGeneration,scroll=captureActivePageScroll(page);
 try{await SOFT_REFRESH_ROUTES[page]();if(generation===authRequestGeneration)await restoreActivePageScroll(page,scroll);}catch(error){console.warn('[SpreadsheetLive]',error?.message||error);}finally{SPREADSHEET_LIVE_STATE.inFlight=false;}
 }
+function checkInventoryVersionDuringWorkHours(){
+if(isInventoryAutoRefreshTime())return checkInventoryVersion();
+}
 function startInventoryVersionWatcher(){
 if(INVENTORY_VERSION_STATE.timer)return;
-INVENTORY_VERSION_STATE.timer=setInterval(()=>{void checkInventoryVersion();void refreshVisibleSpreadsheetPage();},INVENTORY_VERSION_CHECK_INTERVAL_MS);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)INVENTORY_VERSION_STATE.controller?.abort();else checkInventoryVersion();});
-window.addEventListener('focus',()=>{if(Date.now()-INVENTORY_VERSION_STATE.lastCheckAt>5000)checkInventoryVersion();});
+INVENTORY_VERSION_STATE.timer=setInterval(()=>{if(isInventoryAutoRefreshTime()){void checkInventoryVersion();void refreshVisibleSpreadsheetPage();}},INVENTORY_VERSION_CHECK_INTERVAL_MS);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)INVENTORY_VERSION_STATE.controller?.abort();else checkInventoryVersionDuringWorkHours();});
+window.addEventListener('focus',()=>{if(Date.now()-INVENTORY_VERSION_STATE.lastCheckAt>5000)checkInventoryVersionDuringWorkHours();});
 window.addEventListener('offline',()=>INVENTORY_VERSION_STATE.controller?.abort());
-window.addEventListener('online',checkInventoryVersion);
+window.addEventListener('online',checkInventoryVersionDuringWorkHours);
 document.addEventListener('input',()=>{INVENTORY_VERSION_STATE.lastInteractionAt=Date.now();});
-checkInventoryVersion();
+checkInventoryVersionDuringWorkHours();
 }
 
 async function loadAllData(manual=true,silent=false){return syncData({force:!!manual,silent:!!silent});}

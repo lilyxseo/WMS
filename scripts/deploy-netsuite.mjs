@@ -43,7 +43,7 @@ for(let deploymentAttempt=0;deploymentAttempt<20&&!result;deploymentAttempt++){
 }
 if(!result)throw Error('NetSuite website endpoint has not deployed');
 stage='schedule';
-await sql("select cron.schedule('inventory-netsuite','20,50 * * * *','select public.dispatch_netsuite_sync()')");
+await sql("select cron.schedule('inventory-netsuite','*/5 0-10 * * *','select public.dispatch_netsuite_sync()')");
 const health=await sql("select jsonb_build_object('rows',(select count(*) from public.netsuite),'sources',(select jsonb_agg(jsonb_build_object('source',source,'status',status,'last_success_at',last_success_at)) from public.inventory_sync_status where source in ('netsuite','kartu_stok')),'schedule',(select schedule from cron.job where jobname='inventory-netsuite'),'ready',(public.inventory_netsuite_accuracy()->'ready')) as health");
 console.log('NetSuite synchronization confirmed: '+JSON.stringify(health[0]?.health));
 if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,'health='+JSON.stringify(health[0]?.health)+'\n');

@@ -76,3 +76,38 @@ test('Asset Store background revalidation preserves pagination and search filter
  await context.selectAssetStoreSheet('Asset',{preservePage:true});assert.equal(state.page,4);assert.equal(state.search,'MERLYN');assert.equal(state.sortColumn,'SKU');
  await context.selectAssetStoreSheet('Other');assert.equal(state.page,1);
 });
+
+test('automatic browser refresh uses 07:00 through 17:59 WIB every day', () => {
+  let now, syncs = 0, checks = 0, liveReads = 0, tick;
+  const handlers = {};
+  const context = vm.createContext({
+    Date: class extends Date { static now() { return now; } },
+    REFRESH_STATE: { isRefreshing: false }, isSyncing: false, shouldAutoSyncNow: () => true,
+    syncData: () => syncs++, checkInventoryVersion: () => checks++,
+    refreshVisibleSpreadsheetPage: () => liveReads++,
+    INVENTORY_VERSION_STATE: { lastCheckAt: 0 }, INVENTORY_VERSION_CHECK_INTERVAL_MS: 1000,
+    setInterval: callback => { tick = callback; return 1; },
+    window: { addEventListener: (event, callback) => { handlers[event] = callback; } },
+    document: { addEventListener: (event, callback) => { handlers[event] = callback; } },
+  });
+  vm.runInContext(frontend.slice(frontend.indexOf('function isInventoryAutoRefreshTime'), frontend.indexOf('function startAutoSync'))
+    + frontend.slice(frontend.indexOf('function checkInventoryVersionDuringWorkHours'), frontend.indexOf('async function loadAllData')), context);
+  now = Date.parse('2026-11-28T23:59:59Z');
+  context.startInventoryVersionWatcher();
+  assert.equal(checks, 0);
+  for (const [utc, expected] of [
+    ['2026-11-28T23:59:59Z', false],
+    ['2026-11-29T00:00:00Z', true],
+    ['2026-11-29T10:59:59Z', true],
+    ['2026-11-29T11:00:00Z', false],
+  ]) {
+    syncs = checks = liveReads = 0;
+    now = Date.parse(utc);
+    context.maybeAutoSync();
+    tick();
+    handlers.focus();
+    handlers.online();
+    handlers.visibilitychange();
+    assert.deepEqual([syncs, checks, liveReads], expected ? [1, 4, 1] : [0, 0, 0]);
+  }
+});

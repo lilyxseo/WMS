@@ -40,7 +40,8 @@ end$$;`;
 if(process.argv.includes('--inspect'))await sql('begin;'+migration+checks+'rollback;');
 else if(process.argv.includes('--configure')){
  await sql('begin;'+migration+'commit;');await sql('begin;'+checks+'rollback;');
- await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='* * * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 * * * *',active:=true);end loop;end$$`);
+ // Supabase Cron runs in UTC. 00:00–10:59 UTC is 07:00–17:59 WIB.
+ await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='* 0-10 * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',active:=true);end loop;end$$`);
 }
 const state=await sql(`select jsonb_build_object(
  'jobs',(select jsonb_agg(jsonb_build_object('job',jobname,'schedule',schedule,'active',active,'source',substring(command from '/api/sync/inventory/([a-z-]+)'),'host',substring(command from 'https://([a-zA-Z0-9.-]+)'),'requestTimeoutMs',substring(command from 'timeout_milliseconds[[:space:]]*[:= >]+([0-9]+)'))) from cron.job where command like '%/api/sync/inventory/%' or jobname like 'inventory-%'),
