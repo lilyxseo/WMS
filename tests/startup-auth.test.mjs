@@ -12,8 +12,8 @@ test("startup session restoration has a finite timeout and logs failures", () =>
 });
 
 test("startup always exits auth checking and renders login after a restore failure", () => {
-  assert.match(mainSource, /session=await restoreSession\(\{allowDeveloperSession:isTrustedDevelopmentEnvironment\(\)\}\)/);
-  assert.match(mainSource, /catch\(err\)\{\s*console\.error\("Auth session check failed",err\);\s*user=null;\s*\}finally\{[\s\S]*?authChecking=false;\s*isAuthStateReady=true;\s*renderAuthState\(\);/s);
+  assert.match(mainSource, /session=await restoreSession\(\{allowDeveloperSession:!googleLoginCallback&&isTrustedDevelopmentEnvironment\(\)\}\)/);
+  assert.match(mainSource, /catch\(err\)\{\s*console\.error\("Auth session check failed",err\);[\s\S]*?user=null;\s*\}finally\{[\s\S]*?authChecking=false;\s*isAuthStateReady=true;\s*renderAuthState\(\);/s);
 });
 
 test("authenticated user lookup cannot hold the startup splash indefinitely", () => {
@@ -37,7 +37,7 @@ test("startup still runs when module evaluation finishes after DOMContentLoaded"
 
 test("preview bypass is decided before session restoration", () => {
   const boot = mainSource.slice(mainSource.indexOf("async function bootApplication"), mainSource.indexOf('window.addEventListener("auth:logout"'));
-  assert.match(boot, /if\(isPreviewBypassLoginEnabled\(\)\)[\s\S]*?else\{\s*session=await restoreSession\(\{allowDeveloperSession:isTrustedDevelopmentEnvironment\(\)\}\)/);
+  assert.match(boot, /if\(isPreviewBypassLoginEnabled\(\)\)[\s\S]*?else\{\s*session=await restoreSession\(\{allowDeveloperSession:!googleLoginCallback&&isTrustedDevelopmentEnvironment\(\)\}\)/);
 });
 
 test("startup never schedules inventory preload before session restoration", () => {
@@ -47,7 +47,7 @@ test("startup never schedules inventory preload before session restoration", () 
   assert.ok(restoreIndex >= 0);
   assert.ok(initIndex > restoreIndex);
   assert.doesNotMatch(boot.slice(0, restoreIndex), /startBackgroundPreload|hydrateAllDataOnInit/);
-  assert.match(boot, /if\(!user\)\{bindLoginView\(\);if\(window\.lucide\)lucide\.createIcons\(\);return;\}[\s\S]*?await initAppData\(\)/);
+  assert.match(boot, /if\(!user\)\{bindLoginView\(callbackMessage\);if\(window\.lucide\)lucide\.createIcons\(\);return;\}[\s\S]*?await initAppData\(\)/);
 });
 
 test("inventory hydration is gated by ready authenticated state and access token", () => {

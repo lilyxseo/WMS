@@ -1,0 +1,30 @@
+name: Configure WMS Google login
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-google-login.yml'
+      - 'scripts/deploy-google-login.mjs'
+      - 'supabase/migrations/20261201000000_google_login_existing_accounts.sql'
+      - 'assets/js/google-login.js'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wms-google-login
+jobs:
+  configure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/google-login.test.mjs
+      - run: node scripts/deploy-google-login.mjs
+        env:
+          SUPABASE_PROJECT_REF: udullprykzdskrxmbbkj
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          WMS_GOOGLE_LOGIN_CLIENT_ID: ${{ secrets.WMS_GOOGLE_LOGIN_CLIENT_ID }}
+          WMS_GOOGLE_LOGIN_CLIENT_SECRET: ${{ secrets.WMS_GOOGLE_LOGIN_CLIENT_SECRET }}

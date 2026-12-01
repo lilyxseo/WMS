@@ -151,3 +151,17 @@ Independent API-backed pages avoid unrelated full-table startup hydration. Inven
 source reads run concurrently, and pending detail hydration is shared across page
 navigation. Delayed responses cannot switch or conceal the active page; failed
 reads settle local loading state and provide a retry action.
+
+## WMS login with Google
+
+Google login uses the existing WMS account with the same verified email. The
+Supabase Auth hook rejects new Google-only accounts, while email and password
+registration continues through the existing flow.
+
+Register `https://udullprykzdskrxmbbkj.supabase.co/auth/v1/callback` as an
+authorized redirect URI on the Google Web OAuth client. For a new provider,
+set the repository Actions secrets `WMS_GOOGLE_LOGIN_CLIENT_ID` and
+`WMS_GOOGLE_LOGIN_CLIENT_SECRET`. The **Configure WMS Google login** workflow
+uses the existing Supabase management token, installs the Auth hook and adds
+both WMS domains to the redirect allowlist. If Google is already enabled and
+neither login secret is set, the workflow uses the existing provider settings.

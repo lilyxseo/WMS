@@ -32,7 +32,8 @@ import { isInventoryPicRole } from './utils/role-access.js';
 import { warningRowsMarkup, openWarningEvidence } from './warning-view.js?v=__APP_VERSION__';
 import { mountAllSkuNotes } from './all-sku-notes.js?v=__APP_VERSION__';
 import { mountSkuNotes } from './sku-notes.js?v=__APP_VERSION__';
-import { restoreSession, getAuthenticatedUser, bindLogoutButtons, loginWithEmailPassword, supabase, getAuthHeaders } from "./supabase.js";
+import { googleLoginError } from "./google-login.js?v=__APP_VERSION__";
+import { googleLoginCallback, loginWithGoogle, restoreSession, getAuthenticatedUser, bindLogoutButtons, loginWithEmailPassword, supabase, getAuthHeaders } from "./supabase.js?v=__APP_VERSION__";
 import { API_KEY, SPREADSHEET_ID, SHEETS, FILTERS, APP_CONFIG, SIGNUP_ACCESS_PASSWORD } from "./config.js";
 import { buildAutoInsight } from "./utils/insight-helper.js";
 import { logActivity, logActivityResult, logLogin, logLogout, logPageView } from "./activity-log.js?history=3";
@@ -579,10 +580,12 @@ console.timeEnd("preloadData");
 return window.mainDataPromise;
 }
 
-async function fetchUserProfile(authUserId){
+async function fetchUserProfile(authUserId,{verify=false}={}){
 if(!authUserId)return null;
-const {data,error}=await supabase.from("users").select("full_name, role, username, email").eq("id",authUserId).maybeSingle();
-if(error){console.error("Gagal mengambil profile user",error);return null;}
+const query=supabase.from("users").select("full_name, role, username, email").eq("id",authUserId);
+if(verify)query.abortSignal(AbortSignal.timeout(8000));
+const {data,error}=await query.maybeSingle();
+if(error){if(verify)throw error;console.error("Gagal mengambil profile user",error);return null;}
 return data||null;
 }
 
@@ -639,13 +642,20 @@ mountAccentColors(document.getElementById('accentPicker'));
 renderAuthState();
 preparePublicShell();
 await loadRuntimeConfig();
-let session=null;
+let session=null, googleProfile=null, callbackMessage="";
 try{
 if(isPreviewBypassLoginEnabled()){
 user={id:'preview-bypass',email:'preview@local'};
 devProfile={full_name:'Developer',role:'Mode Development',username:'developer',email:'preview@local'};
 }else{
-session=await restoreSession({allowDeveloperSession:isTrustedDevelopmentEnvironment()});
+session=await restoreSession({allowDeveloperSession:!googleLoginCallback&&isTrustedDevelopmentEnvironment()});
+if(googleLoginCallback){
+ history.replaceState(history.state,"",googleLoginCallback.cleanUrl);
+ if(googleLoginCallback.error||!session){
+  callbackMessage=googleLoginError(googleLoginCallback.error);
+  session=null;
+ }
+}
 if(requestGeneration!==authRequestGeneration)return;
 if(session){
 if(session?.isDeveloper){
@@ -670,9 +680,21 @@ if(!user)throw userValidationError;
 }else{
 user=null;
 }
+if(user&&(googleLoginCallback||user.app_metadata?.provider==="google")){
+ googleProfile=await fetchUserProfile(user.id,{verify:true});
+ if(!googleProfile?.role){
+  user=null;
+  callbackMessage=googleLoginError("wms_profile_missing");
+  void supabase.auth.signOut({scope:"local"}).catch(()=>{});
+ }
+}
 }
 }catch(err){
 console.error("Auth session check failed",err);
+if(googleLoginCallback){
+ history.replaceState(history.state,"",googleLoginCallback.cleanUrl);
+ callbackMessage||=googleLoginError(googleLoginCallback.error);
+}
 user=null;
 }finally{
 if(requestGeneration!==authRequestGeneration)return;
@@ -681,10 +703,10 @@ isAuthStateReady=true;
 renderAuthState();
 }
 isUserLoggedIn=!!user;
-if(!user){bindLoginView();if(window.lucide)lucide.createIcons();return;}
+if(!user){bindLoginView(callbackMessage);if(window.lucide)lucide.createIcons();return;}
 // A restored session is the security boundary; do not wait for route navigation.
 void startInitialPrefetch();
-const profile=devProfile||await fetchUserProfile(user.id);
+const profile=devProfile||googleProfile||await fetchUserProfile(user.id);
 console.log("Profile public.users:",profile);
 if(!profile){
 console.warn("Profile tidak ditemukan / tidak bisa diakses. Pastikan RLS public.users mengizinkan select untuk user id sendiri.");
@@ -692,7 +714,7 @@ console.warn("Profile tidak ditemukan / tidak bisa diakses. Pastikan RLS public.
 renderSidebarProfile(profile,user);
 const loginUserSnapshot=toUserSnapshot(profile,user);
 setCurrentUser({...getCurrentUser(),...loginUserSnapshot,isDeveloper:Boolean(session?.isDeveloper)});
-clientEvents.login(true);
+clientEvents.login(!googleLoginCallback);
 if(!appInitialized){
 bindNav();bindEvents();bindLogoutButtons();setupSidebar();syncDeveloperMenuVisibility();renderFilters();applyRoleBasedUi();setMainContentLoading(true);document.getElementById("sheetInfo").textContent=SHEETS.join(", ");document.getElementById("spreadsheetInfo").textContent=SPREADSHEET_ID;renderRecentHistory();renderQuickResultCard(null,"","hint");renderState("results",`Ketik minimal ${SEARCH_STATE.minChars} huruf untuk mencari.`);routeFromPath(location.pathname);window.addEventListener("popstate",()=>routeFromPath(location.pathname));appInitialized=true;
 }else{
@@ -764,7 +786,7 @@ showLoginView();
 await logLogout({...logoutIdentity,module:"Auth",page:location.pathname,details:{method:"MANUAL"}});
 });
 
-function bindLoginView(){
+function bindLoginView(callbackMessage=""){
 const form=document.getElementById("loginForm"),emailEl=document.getElementById("email"),passwordEl=document.getElementById("password"),loginBtn=document.getElementById("loginBtn"),errorMsg=document.getElementById("formError"),errorText=errorMsg?.querySelector("span"),togglePasswordBtn=document.getElementById("togglePassword"),signupForm=document.getElementById("signupForm"),signupError=document.getElementById("signupError"),signupErrorText=signupError?.querySelector("span"),signupLink=document.getElementById("signupLink"),loginLink=document.getElementById("loginLink"),googleLoginBtn=document.getElementById("googleLoginBtn"),divider=document.querySelector(".divider"),rememberRow=document.querySelector(".remember-row"),loginLine=document.getElementById("loginLine"),signupBtn=document.getElementById("signupBtn"),signupAccessModal=document.getElementById("signupAccessModal"),signupAccessForm=document.getElementById("signupAccessForm"),signupAccessPassword=document.getElementById("signupAccessPassword"),signupAccessError=document.getElementById("signupAccessError"),signupAccessErrorText=signupAccessError?.querySelector("span");
 if(!form||form.dataset.bound==="1")return;
 let signupAccessGranted=false;
@@ -787,7 +809,24 @@ document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!signupAccessModa
 loginLink?.addEventListener("click",(e)=>{e.preventDefault();signupAccessGranted=false;showAuthMode("login");});
 form.addEventListener("submit",async (e)=>{e.preventDefault();showError("");setLoading(true);const requestGeneration=++authRequestGeneration;try{const loginInput=emailEl.value.trim();const {data,error}=await loginWithEmailPassword(loginInput,passwordEl.value);if(error)throw error;if(requestGeneration!==authRequestGeneration)return;if(data?.mode==="dev"){user={id:"developer"};devProfile=data.user;}else{const {data:sessionData,error:sessionError}=await supabase.auth.getSession();if(sessionError)throw sessionError;if(!sessionData?.session?.access_token)throw new Error("Sesi login tidak memiliki access token.");const {data:userData,error:userErr}=await supabase.auth.getUser();if(userErr)throw userErr;user=userData?.user||null;devProfile=null;}authChecking=false;isAuthStateReady=true;isUserLoggedIn=!!user;hasInitializedDataFlow=false;DASHBOARD_SUMMARY=null;isSummaryOnlyLoaded=false;window.__inventorySyncStatus=null;inventorySyncStatusState="idle";renderAuthState();if(user){void startInitialPrefetch();const profile=devProfile||await fetchUserProfile(user.id);renderSidebarProfile(profile,user);const loginUserSnapshot=toUserSnapshot(profile,user);setCurrentUser({...getCurrentUser(),...loginUserSnapshot,isDeveloper:data?.mode==="dev"||profile?.isDeveloper===true});clientEvents.login(false);if(!appInitialized){bindNav();bindEvents();bindLogoutButtons();setupSidebar();syncDeveloperMenuVisibility();renderFilters();applyRoleBasedUi();setMainContentLoading(true);document.getElementById("sheetInfo").textContent=SHEETS.join(", ");document.getElementById("spreadsheetInfo").textContent=SPREADSHEET_ID;renderRecentHistory();renderQuickResultCard(null,"","hint");renderState("results",`Ketik minimal ${SEARCH_STATE.minChars} huruf untuk mencari.`);routeFromPath(location.pathname);window.addEventListener("popstate",()=>routeFromPath(location.pathname));appInitialized=true;}else{syncDeveloperMenuVisibility();setMainContentLoading(true);}void initAppData();applyRoleBasedUi();}}catch(err){logLogin({module:"Auth",page:"/login",failed:true,username:emailEl.value.trim(),result:"FAILED",details:{username:emailEl.value.trim(),reason:"INVALID_CREDENTIALS"}});showError(err?.message||"Login gagal. Coba lagi.");}finally{setLoading(false);}});
 signupForm?.addEventListener("submit",async(e)=>{e.preventDefault();showSignupError("");if(!signupAccessGranted){showAuthMode("login");openSignupAccessModal();return;}const fullNameInput=document.getElementById("signupFullName"),usernameInput=document.getElementById("signupUsername"),emailInput=document.getElementById("signupEmail"),passwordInput=document.getElementById("signupPassword"),confirmPasswordInput=document.getElementById("signupConfirmPassword");const fullName=fullNameInput?.value?.trim()||"";const username=usernameInput?.value?.trim()||"";const email=emailInput?.value?.trim().toLowerCase()||"";const password=passwordInput?.value||"";const confirmPassword=confirmPasswordInput?.value||"";if(!fullName||!username||!email||!password||!confirmPassword)return showSignupError("Semua field wajib diisi.");if(username.includes(" "))return showSignupError("Username tidak boleh mengandung spasi.");if(!emailRegex.test(email))return showSignupError("Format email tidak valid.");if(password!==confirmPassword)return showSignupError("Confirm password harus sama.");setSignupLoading(true);try{await ensureSignupIdentityAvailable(email,username);const {data:authData,error:signupErr}=await supabase.auth.signUp({email,password});console.log("auth signup result",authData,signupErr);if(signupErr)throw signupErr;const authUserId=authData?.user?.id;if(!authUserId)throw new Error("Gagal mendapatkan ID user.");console.log("user id",authUserId);const profilePayload={id:authUserId,email,username,full_name:fullName,role:"Warga KST"};console.log("payload public.users",profilePayload);const {error:profileErr}=await supabase.from("users").upsert(profilePayload,{onConflict:"id"});if(profileErr){console.log("error save profile",profileErr);const profileMsg=String(profileErr?.message||"").toLowerCase();if(profileErr?.code==="42501"||profileMsg.includes("row-level security")||profileMsg.includes("rls"))return showSignupError("Akun berhasil dibuat, tapi profile gagal disimpan.");throw profileErr;}await logActivity({user_id:authUserId,user_name:fullName||username||email,role:"Warga KST",action:"REGISTER_SUCCESS",module:"Auth",detail:`User baru terdaftar: ${username||email}`,reference:authUserId,status:"SUCCESS",metadata:{email,username}});signupForm.reset();signupAccessGranted=false;showAuthMode("login");showError("Registrasi berhasil. Silakan login.");}catch(err){showSignupError(mapSignupError(err));}finally{setSignupLoading(false);}});
+googleLoginBtn?.addEventListener("click",async()=>{
+ showError("");
+ googleLoginBtn.disabled=true;
+ googleLoginBtn.setAttribute("aria-busy","true");
+ try{
+  await loginWithGoogle();
+ }catch(error){
+  const unavailable=/provider is not enabled|unsupported provider/i.test(error?.message||"");
+  showError(googleLoginError(unavailable?"google_provider_disabled":error?.code));
+  googleLoginBtn.disabled=false;
+  googleLoginBtn.removeAttribute("aria-busy");
+ }
+});
+window.addEventListener("pageshow",()=>{
+ if(googleLoginBtn){googleLoginBtn.disabled=false;googleLoginBtn.removeAttribute("aria-busy");}
+});
 showAuthMode("login");
+showError(callbackMessage);
 form.dataset.bound="1";
 }
 function handleSequentialPageShortcut(event){

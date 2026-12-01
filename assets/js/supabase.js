@@ -1,4 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
+import {readGoogleLoginCallback, startGoogleLogin} from "./google-login.js?v=__APP_VERSION__";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
 async function loadPublicSupabaseConfig() {
@@ -12,6 +13,7 @@ async function loadPublicSupabaseConfig() {
 }
 
 const publicSupabaseConfig = await loadPublicSupabaseConfig();
+export const googleLoginCallback = readGoogleLoginCallback(location.href);
 export const supabase = createClient(publicSupabaseConfig.url, publicSupabaseConfig.key, {
   auth: {
     // Keep the refresh token in localStorage so a full page reload can restore
@@ -19,8 +21,21 @@ export const supabase = createClient(publicSupabaseConfig.url, publicSupabaseCon
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    flowType: "pkce",
   },
 });
+
+export async function loginWithGoogle() {
+  const {url, key} = publicSupabaseConfig;
+  const response = await fetch(`${url}/auth/v1/settings`, {
+    headers: {apikey: key}, cache: 'no-store', signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('OAuth settings unavailable');
+  if ((await response.json()).external?.google !== true) {
+    throw Object.assign(new Error('Google OAuth disabled'), {code: 'google_provider_disabled'});
+  }
+  return startGoogleLogin(supabase.auth, location.origin);
+}
 
 const AUTH_STARTUP_TIMEOUT_MS = 8000;
 
