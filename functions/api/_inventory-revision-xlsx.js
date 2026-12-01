@@ -46,7 +46,7 @@ function openArchive(buffer){
 async function scan(open,name,handlers,optional=false){
  const entry=open(name,optional);
  if(!entry)return;
- const {SaxesParser}=await import('saxes');
+ const {SaxesParser}=await import('../../vendor/saxes/saxes.js');
  const parser=new SaxesParser({xmlns:true}),decoder=new TextDecoder();
  parser.on('doctype',()=>{throw Error('Deklarasi XML revisi tidak didukung.');});
  for(const [event,handle] of Object.entries(handlers))parser.on(event,handle);
