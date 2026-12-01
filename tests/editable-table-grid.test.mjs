@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gridMove,gridBounds,parseGridPaste,planGridPaste} from '../assets/js/editable-table-grid.js';
+import {gridMove,gridBounds,gridSelectionSum,parseGridPaste,planGridPaste} from '../assets/js/editable-table-grid.js';
 const target=(value,editable=true)=>({value,editable});
 test('spreadsheet arrows skip protected cells and Ctrl arrows stop at data boundaries',()=>{
  const row=[target('SKU',false),target('A'),target('B'),target(''),target('D')];
@@ -23,3 +23,27 @@ test('paste rejects protected cells and page overflow before any writes',()=>{
 });
 
 test('selectable readonly cells support arrow navigation while paste still rejects their modification',()=>{const matrix=[[{value:'45',editable:false,selectable:true},{value:'SKU-A',editable:false,selectable:true},{value:'Item',editable:false,selectable:true},{value:'A10-1',editable:true}]];assert.deepEqual(gridMove(matrix,{row:0,col:3},'ArrowLeft'),{row:0,col:2});assert.deepEqual(gridMove(matrix,{row:0,col:0},'ArrowRight'),{row:0,col:1});assert.throws(()=>planGridPaste(matrix,{row:0,col:0},[['46','NEW','New name']]),/tidak dapat diedit/);assert.equal(matrix[0][0].value,'45');});
+
+test('selection totals count quantities and ignore SKU, blanks, and nonnumeric values', () => {
+ const matrix = [
+  [{value:'682200002979'}, {value:'38',number:true}, {value:'Barang Masuk'}],
+  [{value:'682200002979'}, {value:'222',number:true}, {value:'Movement'}],
+  [{value:'682200002979'}, {value:'223',number:true}, {value:'Movement'}],
+  [{value:'682200002979'}, {value:'—',number:true}, {value:''}],
+ ];
+ const headers = ['SKU', 'Qty', 'Status'];
+ const bounds = gridBounds({anchor:{row:3,col:2},active:{row:0,col:0}});
+ assert.equal(gridSelectionSum(matrix,bounds,headers),483);
+ assert.equal(gridSelectionSum(matrix,{...bounds,bottom:0},headers),null);
+ assert.equal(gridSelectionSum(matrix,{...bounds,right:0},headers),null);
+});
+
+test('read-only stock totals accept Indonesian grouping, decimal amounts, negatives and zero', () => {
+ const matrix = [
+  [{value:'1.250,5'}, {value:'0'}],
+  [{value:'−250,5'}, {value:'-1.000'}],
+ ];
+ const bounds = {top:0,bottom:1,left:0,right:1};
+ assert.equal(gridSelectionSum(matrix,bounds,['Stok Awal', 'Stok Akhir']),0);
+ assert.equal(gridSelectionSum(matrix,{...bounds,right:0},['Stok Awal', 'Stok Akhir']),1000);
+});

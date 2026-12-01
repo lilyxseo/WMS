@@ -3057,3 +3057,21 @@ html[data-theme="light"] .monthly-metric.inbound .monthly-metric-value,html[data
 #assetStoreEditor .asset-editor-field>span{display:flex;align-items:center;justify-content:space-between}
 #assetStoreEditor .asset-editor-footer{margin-top:auto}
 #assetStoreEditor input[type=date]{color-scheme:light dark}
+
+.sheet-grid-selection-summary{
+  position:fixed;
+  z-index:120;
+  inset:auto max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) auto;
+  max-width:calc(100vw - 32px);
+  padding:8px 14px;
+  border:1px solid color-mix(in srgb,var(--primary) 55%,var(--line));
+  border-radius:9px;
+  background:var(--panel);
+  box-shadow:0 4px 16px #0003;
+  color:var(--text);
+  font-size:12px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+  pointer-events:none;
+}

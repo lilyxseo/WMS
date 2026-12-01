@@ -4,6 +4,32 @@ const visibleGridRows=table=>[...(table.tBodies[0]?.rows||[])].filter(row=>!row.
 export const GRID_LIMIT=1000;
 export function gridBounds(selection){return {top:Math.min(selection.anchor.row,selection.active.row),bottom:Math.max(selection.anchor.row,selection.active.row),left:Math.min(selection.anchor.col,selection.active.col),right:Math.max(selection.anchor.col,selection.active.col)};}
 export function parseGridPaste(text){return String(text).replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n').map(row=>row.split('\t'));}
+const numericHeader = /^(?:(?:total )?(?:qty|quantity|jumlah|stok|stock|saldo|count|harga|nilai)(?: |$)|internal stock transfer$|replenishment$|pengeluaran$|penerimaan$)/i;
+const formatSelectionNumber = new Intl.NumberFormat('id-ID', {maximumFractionDigits: 12});
+
+export function gridSelectionSum(matrix, bounds, headers = []) {
+ let total = 0, count = 0;
+ for (let row = bounds.top; row <= bounds.bottom; row++) {
+  for (let col = bounds.left; col <= bounds.right; col++) {
+   const target = matrix[row]?.[col];
+   if (!target) continue;
+   const label = headers[col]?.trim().replace(/[\s_-]+/g, ' ') || '';
+   if (!target.number && !numericHeader.test(label)) continue;
+   const text = String(target.value ?? '').trim().replace(/^−/, '-');
+   const rawNumber = /^[+-]?\d+(?:\.\d+)?$/;
+   const localized = /^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/;
+   let value;
+   if ((target.number || typeof target.value === 'number') && rawNumber.test(text)) value = Number(text);
+   else if (localized.test(text)) value = Number(text.replace(/\./g, '').replace(',', '.'));
+   else if (rawNumber.test(text)) value = Number(text);
+   if (!Number.isFinite(value)) continue;
+   total += value;
+   count++;
+  }
+ }
+ return count > 1 && Number.isFinite(total) ? total : null;
+}
+
 export function gridMove(matrix,position,key,{jump=false}={}){
  const dr=key==='ArrowUp'?-1:key==='ArrowDown'?1:0,dc=key==='ArrowLeft'?-1:key==='ArrowRight'?1:0;
  if(!dr&&!dc)return position;
@@ -26,10 +52,29 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
  function find(cell){const table=cell?.closest('table');if(!table||table.closest('#stockEntryApp,#rejectEntryApp')||!root.contains(table))return null;const rows=visibleGridRows(table),row=rows.indexOf(cell.parentElement),col=(cell.parentElement?gridRowCells(cell.parentElement):[]).indexOf(cell);if(row<0||col<0)return null;return {table,row,col};}
  function currentState(table){for(const cell of table.querySelectorAll('tbody td')){const d=descriptor(cell);if(d)return stateFor(d.scope);}return null;}
  function writeView(cell,value){const input=cell.querySelector('input:not([data-grid-editor]),textarea:not([data-grid-editor])');if(input){if(input.value!==value)input.value=value;let display=cell.querySelector('.sheet-cell-value');if(!display){display=document.createElement('span');display.className='sheet-cell-value';cell.append(display);}input.dataset.gridNative='1';input.hidden=true;input.tabIndex=-1;input.setAttribute('aria-hidden','true');const text=value||'—';if(display.textContent!==text)display.textContent=text;display.classList.toggle('is-empty',value==='');}else if(cell.textContent!==value)cell.textContent=value;}
+ const summary=document.createElement('div');
+ summary.className='sheet-grid-selection-summary';
+ summary.setAttribute('role','status');
+ summary.hidden=true;
+ root.append(summary);
+ let summaryTable=null;
+ function clearSelectionSummary(){summary.hidden=true;summaryTable=null;}
+ function showSelectionSummary(table, rows, bounds){
+  const header=table.tHead?.rows[0];
+  const labels=header?gridRowCells(header).map(cell=>cell.textContent):[];
+  const total=gridSelectionSum(rows,bounds,labels);
+  summaryTable=table;
+  summary.hidden=total===null;
+  if(total===null)return;
+  const text=`Jumlah: ${formatSelectionNumber.format(total)}`;
+  if(summary.textContent!==text)summary.textContent=text;
+ }
  function paint(table){if(!table?.isConnected)return;const m=matrix(table),state=currentState(table);if(!state)return;
+  const bounds=selection?.table===table?gridBounds(selection):null;
   for(let r=0;r<m.length;r++)for(let c=0;c<m[r].length;c++){const target=m[r][c],cell=target.cell;if(target.editable||target.selectable){cell.tabIndex=0;cell.setAttribute('aria-readonly',String(!target.editable));cell.classList.add('sheet-cell');const pending=state.pending.get(target.key);if(pending){pending.cell=cell;if(target.rowRef)pending.rowRef=target.rowRef;}cell.classList.toggle('sheet-cell-dirty',!!pending&&!immediateDraft(state.scope));if(editor?.cell!==cell&&(pending||cell.querySelector('input:not([data-grid-editor]),textarea:not([data-grid-editor])')))writeView(cell,pending?.value??target.value);}
-   const selected=selection?.table===table&&r>=gridBounds(selection).top&&r<=gridBounds(selection).bottom&&c>=gridBounds(selection).left&&c<=gridBounds(selection).right;cell.classList.toggle('sheet-cell-selected',selected);cell.setAttribute('aria-selected',String(!!selected));cell.classList.toggle('sheet-cell-active',selection?.table===table&&selection.active.row===r&&selection.active.col===c);
+   const selected=bounds&&r>=bounds.top&&r<=bounds.bottom&&c>=bounds.left&&c<=bounds.right;cell.classList.toggle('sheet-cell-selected',selected);cell.setAttribute('aria-selected',String(!!selected));cell.classList.toggle('sheet-cell-active',selection?.table===table&&selection.active.row===r&&selection.active.col===c);
   }
+  if(bounds)showSelectionSummary(table,m,bounds);
   const toolbar=state.toolbar;if(toolbar?.isConnected){const editingChanged=editor?.state===state&&editor.input.value!==(state.pending.get(editor.target.key)?.value??editor.target.value),changed=state.pending.size||editingChanged;toolbar.querySelector('[data-grid-status]').textContent=state.message||(state.pending.size?`${state.pending.size} sel belum disimpan`:'Arrow: berpindah • Enter/F2: edit');const button=toolbar.querySelector('[data-grid-save]');button.textContent=state.busy?'Menyimpan…':`${state.scope.endsWith('-session')||state.scope==='pdf-draft'?'Terapkan':'Simpan'}${state.pending.size?' '+state.pending.size+' perubahan':''}`;button.disabled=state.busy||!changed;toolbar.querySelector('[data-grid-cancel]').disabled=state.busy||!changed;toolbar.classList.toggle('has-changes',!!changed);toolbar.setAttribute('aria-busy',String(state.busy));}
  }
  function paintScope(state){if(state.table?.isConnected)paint(state.table);}
@@ -61,7 +106,18 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
  listen(root,'pointerdown',event=>{const header=event.target.closest('[data-grid-select-column],[data-grid-select-row]');if(!header||event.button!==0||!canEdit())return;const table=header.closest('table'),m=matrix(table);if(!m.length||!currentState(table))return;event.preventDefault();event.stopImmediatePropagation();finishEditor();const isRow=header.hasAttribute('data-grid-select-row'),r=isRow?visibleGridRows(table).indexOf(header.closest('tr')):0,c=isRow?0:[...table.tHead.rows[0].cells].indexOf(header.closest('th'))-1;if(r<0||c<0)return;const previous=event.shiftKey&&selection?.table===table&&selection.mode===(isRow?'row':'column')?selection:null;select(table,{row:r,col:c},event.shiftKey);selection={table,mode:isRow?'row':'column',cursor:{row:r,col:c},anchor:{row:isRow?(previous?.anchor.row??r):0,col:isRow?0:(previous?.anchor.col??c)},active:{row:isRow?r:m.length-1,col:isRow?m[r].length-1:c}};paint(table);},true);
  // Read-only tables use the same selection shortcuts without intercepting their actions.
  let readSelection=null;
- function readPaint(){root.querySelectorAll('.sheet-read-selected').forEach(cell=>{cell.classList.remove('sheet-read-selected');cell.removeAttribute('aria-selected');});if(!readSelection)return;const {table,...range}=readSelection,b=gridBounds(range);visibleGridRows(table).forEach((row,r)=>gridRowCells(row).forEach((cell,c)=>{if(r>=b.top&&r<=b.bottom&&c>=b.left&&c<=b.right){cell.classList.add('sheet-read-selected');cell.setAttribute('aria-selected','true');}}));}
+ function readPaint(){
+  root.querySelectorAll('.sheet-read-selected').forEach(cell=>{cell.classList.remove('sheet-read-selected');cell.removeAttribute('aria-selected');});
+  if(!readSelection)return;
+  const {table,...range}=readSelection,bounds=gridBounds(range);
+  const rows=visibleGridRows(table).map(row=>gridRowCells(row).map(cell=>({value:cell.textContent,cell})));
+  for(let row=bounds.top;row<=bounds.bottom;row++)for(let col=bounds.left;col<=bounds.right;col++){
+   const cell=rows[row]?.[col]?.cell;
+   cell?.classList.add('sheet-read-selected');
+   cell?.setAttribute('aria-selected','true');
+  }
+  showSelectionSummary(table,rows,bounds);
+ }
  function scan(node){if(node.nodeType!==1)return;const tables=new Set([node.closest?.('table'),...node.querySelectorAll?.('table')||[]]);for(const table of tables){if(!table||table.closest('#stockEntryApp,#rejectEntryApp'))continue;decorate(table);if(!table.classList.contains('sheet-editable-table'))for(const cell of table.querySelectorAll('tbody td'))if(!cell.hasAttribute('tabindex'))cell.tabIndex=0;}if(readSelection&&!readSelection.table.isConnected){readSelection=null;readPaint();}}
  listen(root,'click',event=>{const cell=event.target.closest('td'),info=cell&&find(cell);if(!info||info.table.classList.contains('sheet-editable-table')||event.target.closest('button,a,input,select,textarea,[contenteditable="true"]'))return;readSelection={table:info.table,anchor:{row:info.row,col:info.col},active:{row:info.row,col:info.col}};readPaint();cell.focus({preventScroll:true});});
  listen(root,'keydown',event=>{const cell=event.target.closest('td'),info=cell&&find(cell),mod=event.ctrlKey||event.metaKey;if(!info||info.table.classList.contains('sheet-editable-table')||event.isComposing||event.altKey||event.target.closest('input,textarea,select,button,a,[contenteditable="true"]'))return;if(event.key.startsWith('Arrow')&&readSelection?.table===info.table){event.preventDefault();event.stopImmediatePropagation();const m=visibleGridRows(info.table).map(row=>gridRowCells(row).map(cell=>({cell,value:cell.textContent,editable:true}))),position=gridMove(m,readSelection.cursor||{row:info.row,col:info.col},event.key,{jump:mod}),previous=readSelection;readSelection=event.shiftKey&&previous.mode==='row'?{table:info.table,mode:'row',cursor:position,anchor:{row:previous.anchor.row,col:0},active:{row:position.row,col:Math.max(0,...m.map(row=>row.length-1))}}:event.shiftKey&&previous.mode==='column'?{table:info.table,mode:'column',cursor:position,anchor:{row:0,col:previous.anchor.col},active:{row:m.length-1,col:position.col}}:{table:info.table,cursor:position,anchor:event.shiftKey?previous.anchor:position,active:position};readPaint();m[position.row]?.[position.col]?.cell.focus({preventScroll:true});return;}if((event.code!=='Space'&&event.key!==' ')||(!event.shiftKey&&!mod))return;event.preventDefault();event.stopImmediatePropagation();const rows=visibleGridRows(info.table),b=readSelection?.table===info.table?gridBounds(readSelection):{top:info.row,bottom:info.row,left:info.col,right:info.col};readSelection={table:info.table,mode:event.shiftKey&&mod?'all':mod?'column':'row',cursor:{row:info.row,col:info.col},anchor:{row:mod?0:b.top,col:event.shiftKey?0:b.left},active:{row:mod?rows.length-1:b.bottom,col:event.shiftKey?Math.max(0,...rows.map(row=>gridRowCells(row).length-1)):b.right}};readPaint();},true);
@@ -102,8 +158,10 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
  listen(root,'paste',event=>{const cell=event.target.closest(CELL),info=cell&&find(cell);if(!info||!descriptor(cell)||!canEdit())return;const text=event.clipboardData.getData('text/plain');if(editor&&!/[\t\r\n]/.test(text))return;event.preventDefault();event.stopImmediatePropagation();finishEditor();try{const block=parseGridPaste(text),bounds=selection?.table===info.table?gridBounds(selection):null,start={row:bounds?.top??info.row,col:bounds?.left??info.col};const patches=planGridPaste(matrix(info.table),start,block);record(currentState(info.table),patches);selection={table:info.table,anchor:start,active:start};select(info.table,{row:start.row+block.length-1,col:start.col+Math.max(...block.map(row=>row.length))-1},true);}catch(error){notify(error.message,'error');}},true);
  listen(root,'click',event=>{const scope=actionScope(event.target);if(!scope)return;const state=states.get(scope);if(immediateDraft(scope)){if(!finishEditor()||state?.draftInvalid){event.preventDefault();event.stopImmediatePropagation();notify('Perbaiki nilai sel sebelum mengirim transaksi.','warning');}return;}if(state?.pending.size||state?.busy||(editor?.state===state)){event.preventDefault();event.stopImmediatePropagation();notify('Simpan atau terapkan perubahan sel terlebih dahulu.','warning');}},true);
  listen(window,'beforeunload',event=>{finishEditor();if([...states.values()].some(state=>state.pending.size)){event.preventDefault();event.returnValue='';}});
- const observer=new MutationObserver(records=>{for(const record of records)if(record.addedNodes.length)pendingNodes.add(record.target);if(frame||!pendingNodes.size)return;frame=requestAnimationFrame(()=>{frame=0;const nodes=[...pendingNodes],tables=new Set();pendingNodes.clear();for(const node of nodes){if(node.nodeType!==1||!node.isConnected)continue;const parent=node.closest?.('table');if(parent)tables.add(parent);for(const table of node.querySelectorAll?.('table')||[])tables.add(table);}tables.forEach(scan);});});observer.observe(root,{childList:true,subtree:true});scan(root);
- listen(root,'table:filter-view-change',event=>{selection=null;readSelection=null;event.target.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-read-selected').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-read-selected');cell.removeAttribute('aria-selected');});});
- const reset=()=>{finishEditor(true);selection=null;readSelection=null;readPaint();states.forEach(state=>{discard(state);state.toolbar?.remove();});states.clear();root.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-cell-dirty').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-cell-dirty');cell.removeAttribute('aria-selected');});};
- return {reset,isEditing:()=>!!editor,hasChanges:scope=>[...states.values()].some(state=>(!scope||state.scope===scope)&&(state.pending.size||state.busy||(editor?.state===state&&editor.input.value!==(state.pending.get(editor.target.key)?.value??editor.target.value)))),dispose(){observer.disconnect();cancelAnimationFrame(frame);finishEditor(true);listeners.forEach(fn=>fn());states.forEach(state=>{clearTimeout(state.autoSaveTimer);state.toolbar?.remove();});states.clear();}};
+ const observer=new MutationObserver(records=>{if(summaryTable&&(!summaryTable.isConnected||!summaryTable.querySelector('.sheet-cell-selected,.sheet-read-selected')))clearSelectionSummary();for(const record of records)if(record.addedNodes.length)pendingNodes.add(record.target);if(frame||!pendingNodes.size)return;frame=requestAnimationFrame(()=>{frame=0;const nodes=[...pendingNodes],tables=new Set();pendingNodes.clear();for(const node of nodes){if(node.nodeType!==1||!node.isConnected)continue;const parent=node.closest?.('table');if(parent)tables.add(parent);for(const table of node.querySelectorAll?.('table')||[])tables.add(table);}tables.forEach(scan);});});observer.observe(root,{childList:true,subtree:true});scan(root);
+ listen(document,'pointerdown',event=>{if(summaryTable&&!summaryTable.contains(event.target))clearSelectionSummary();},true);
+ listen(window,'popstate',clearSelectionSummary);
+ listen(root,'table:filter-view-change',event=>{clearSelectionSummary();selection=null;readSelection=null;event.target.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-read-selected').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-read-selected');cell.removeAttribute('aria-selected');});});
+ const reset=()=>{finishEditor(true);clearSelectionSummary();selection=null;readSelection=null;readPaint();states.forEach(state=>{discard(state);state.toolbar?.remove();});states.clear();root.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-cell-dirty').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-cell-dirty');cell.removeAttribute('aria-selected');});};
+ return {reset,isEditing:()=>!!editor,hasChanges:scope=>[...states.values()].some(state=>(!scope||state.scope===scope)&&(state.pending.size||state.busy||(editor?.state===state&&editor.input.value!==(state.pending.get(editor.target.key)?.value??editor.target.value)))),dispose(){observer.disconnect();cancelAnimationFrame(frame);finishEditor(true);listeners.forEach(fn=>fn());summary.remove();states.forEach(state=>{clearTimeout(state.autoSaveTimer);state.toolbar?.remove();});states.clear();}};
 }
