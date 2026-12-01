@@ -1,4 +1,15 @@
 import fs from "fs";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+
+// Pages can run the build with dependency installation disabled.
+const requireFromBuild = createRequire(import.meta.url);
+try {
+  requireFromBuild.resolve("saxes", { paths: ["./functions/api"] });
+} catch (error) {
+  if (error.code !== "MODULE_NOT_FOUND") throw error;
+  execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["ci", "--ignore-scripts", "--omit=dev"], { stdio: "inherit", shell: process.platform === "win32" });
+}
 
 const version =
   process.env.CF_PAGES_COMMIT_SHA ||
