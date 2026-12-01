@@ -59,13 +59,17 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
  root.append(summary);
  let summaryTable=null;
  function clearSelectionSummary(){summary.hidden=true;summaryTable=null;}
- function showSelectionSummary(table, rows, bounds){
+ function showSelectionSummary(table, rows, bounds, toolbar){
   const header=table.tHead?.rows[0];
   const labels=header?gridRowCells(header).map(cell=>cell.textContent):[];
   const total=gridSelectionSum(rows,bounds,labels);
   summaryTable=table;
   summary.hidden=total===null;
   if(total===null)return;
+  const host=toolbar?.isConnected?toolbar:root;
+  if(summary.parentElement!==host){
+   host.insertBefore(summary,host===toolbar?toolbar.querySelector('.sheet-grid-help'):null);
+  }
   const text=`Jumlah: ${formatSelectionNumber.format(total)}`;
   if(summary.textContent!==text)summary.textContent=text;
  }
@@ -74,7 +78,7 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
   for(let r=0;r<m.length;r++)for(let c=0;c<m[r].length;c++){const target=m[r][c],cell=target.cell;if(target.editable||target.selectable){cell.tabIndex=0;cell.setAttribute('aria-readonly',String(!target.editable));cell.classList.add('sheet-cell');const pending=state.pending.get(target.key);if(pending){pending.cell=cell;if(target.rowRef)pending.rowRef=target.rowRef;}cell.classList.toggle('sheet-cell-dirty',!!pending&&!immediateDraft(state.scope));if(editor?.cell!==cell&&(pending||cell.querySelector('input:not([data-grid-editor]),textarea:not([data-grid-editor])')))writeView(cell,pending?.value??target.value);}
    const selected=bounds&&r>=bounds.top&&r<=bounds.bottom&&c>=bounds.left&&c<=bounds.right;cell.classList.toggle('sheet-cell-selected',selected);cell.setAttribute('aria-selected',String(!!selected));cell.classList.toggle('sheet-cell-active',selection?.table===table&&selection.active.row===r&&selection.active.col===c);
   }
-  if(bounds)showSelectionSummary(table,m,bounds);
+  if(bounds)showSelectionSummary(table,m,bounds,state.toolbar);
   const toolbar=state.toolbar;if(toolbar?.isConnected){const editingChanged=editor?.state===state&&editor.input.value!==(state.pending.get(editor.target.key)?.value??editor.target.value),changed=state.pending.size||editingChanged;toolbar.querySelector('[data-grid-status]').textContent=state.message||(state.pending.size?`${state.pending.size} sel belum disimpan`:'Arrow: berpindah • Enter/F2: edit');const button=toolbar.querySelector('[data-grid-save]');button.textContent=state.busy?'Menyimpan…':`${state.scope.endsWith('-session')||state.scope==='pdf-draft'?'Terapkan':'Simpan'}${state.pending.size?' '+state.pending.size+' perubahan':''}`;button.disabled=state.busy||!changed;toolbar.querySelector('[data-grid-cancel]').disabled=state.busy||!changed;toolbar.classList.toggle('has-changes',!!changed);toolbar.setAttribute('aria-busy',String(state.busy));}
  }
  function paintScope(state){if(state.table?.isConnected)paint(state.table);}
@@ -159,7 +163,7 @@ export function mountEditableTables({root,describe,save,canEdit,notify=()=>{},co
  listen(root,'click',event=>{const scope=actionScope(event.target);if(!scope)return;const state=states.get(scope);if(immediateDraft(scope)){if(!finishEditor()||state?.draftInvalid){event.preventDefault();event.stopImmediatePropagation();notify('Perbaiki nilai sel sebelum mengirim transaksi.','warning');}return;}if(state?.pending.size||state?.busy||(editor?.state===state)){event.preventDefault();event.stopImmediatePropagation();notify('Simpan atau terapkan perubahan sel terlebih dahulu.','warning');}},true);
  listen(window,'beforeunload',event=>{finishEditor();if([...states.values()].some(state=>state.pending.size)){event.preventDefault();event.returnValue='';}});
  const observer=new MutationObserver(records=>{if(summaryTable&&(!summaryTable.isConnected||!summaryTable.querySelector('.sheet-cell-selected,.sheet-read-selected')))clearSelectionSummary();for(const record of records)if(record.addedNodes.length)pendingNodes.add(record.target);if(frame||!pendingNodes.size)return;frame=requestAnimationFrame(()=>{frame=0;const nodes=[...pendingNodes],tables=new Set();pendingNodes.clear();for(const node of nodes){if(node.nodeType!==1||!node.isConnected)continue;const parent=node.closest?.('table');if(parent)tables.add(parent);for(const table of node.querySelectorAll?.('table')||[])tables.add(table);}tables.forEach(scan);});});observer.observe(root,{childList:true,subtree:true});scan(root);
- listen(document,'pointerdown',event=>{if(summaryTable&&!summaryTable.contains(event.target))clearSelectionSummary();},true);
+ listen(document,'pointerdown',event=>{if(summaryTable&&!summaryTable.contains(event.target)&&!summary.closest('.sheet-grid-toolbar')?.contains(event.target))clearSelectionSummary();},true);
  listen(window,'popstate',clearSelectionSummary);
  listen(root,'table:filter-view-change',event=>{clearSelectionSummary();selection=null;readSelection=null;event.target.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-read-selected').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-read-selected');cell.removeAttribute('aria-selected');});});
  const reset=()=>{finishEditor(true);clearSelectionSummary();selection=null;readSelection=null;readPaint();states.forEach(state=>{discard(state);state.toolbar?.remove();});states.clear();root.querySelectorAll('.sheet-cell-selected,.sheet-cell-active,.sheet-cell-dirty').forEach(cell=>{cell.classList.remove('sheet-cell-selected','sheet-cell-active','sheet-cell-dirty');cell.removeAttribute('aria-selected');});};

@@ -3075,3 +3075,11 @@ html[data-theme="light"] .monthly-metric.inbound .monthly-metric-value,html[data
   overflow-wrap:anywhere;
   pointer-events:none;
 }
+
+.sheet-grid-toolbar .sheet-grid-selection-summary{
+  position:static;
+  max-width:100%;
+  padding:5px 8px;
+  box-shadow:none;
+  font-size:inherit;
+}
