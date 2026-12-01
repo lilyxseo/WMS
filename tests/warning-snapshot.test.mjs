@@ -94,3 +94,22 @@ test('stored snapshots show the strongest outbound warning once per SKU and tran
  const filtered=await readWarningSnapshot(env,{category:'OUTBOUND_LOCATION_WITHOUT_INBOUND'});
  assert.deepEqual(filtered.rows.map(row=>row.id),['other-row']);
 });
+
+test('scheduled Warning refresh reads inventory once and preserves verified partial findings', async () => {
+ let loads = 0;
+ const partial = {...snapshot, partial:true, unavailableSources:['barang_keluar']};
+ const handler = createHandler(workerEnv,{
+  load:async()=>{loads++;return partial;},
+  pause:async()=>assert.fail('Scheduled refresh must wait for the next cron run'),
+  fetchFn:async(url,options)=>{
+   if(url.endsWith('/warning_snapshot_publish')){
+    assert.deepEqual(JSON.parse(options.body).p_payload,partial);
+    return Response.json(false);
+   }
+   return Response.json(true);
+  },
+ });
+ const response = await handler(new Request(request(),{body:JSON.stringify({scheduled:true})}));
+ assert.equal((await response.json()).status,'retained');
+ assert.equal(loads,1);
+});

@@ -37,7 +37,7 @@ begin
  select decrypted_secret into secret from vault.decrypted_secrets where name='wms_warning_snapshot_secret' limit 1;
  select decrypted_secret into endpoint from vault.decrypted_secrets where name='wms_warning_snapshot_url' limit 1;
  if secret is null or endpoint is null then return null;end if;
- select net.http_post(url:=endpoint,headers:=jsonb_build_object('Content-Type','application/json','X-WMS-Snapshot-Secret',secret),body:='{}'::jsonb,timeout_milliseconds:=120000) into request_id;return request_id;
+ select net.http_post(url:=endpoint,headers:=jsonb_build_object('Content-Type','application/json','X-WMS-Snapshot-Secret',secret),body:='{"scheduled":true}'::jsonb,timeout_milliseconds:=120000) into request_id;return request_id;
 end$$;
 revoke all on function public.warning_snapshot_claim(uuid),public.warning_snapshot_publish(uuid,jsonb),public.warning_snapshot_fail(uuid),public.dispatch_warning_snapshot() from public,anon,authenticated;
 grant execute on function public.warning_snapshot_claim(uuid),public.warning_snapshot_publish(uuid,jsonb),public.warning_snapshot_fail(uuid) to service_role;

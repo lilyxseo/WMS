@@ -39,12 +39,20 @@ const checks=`do $$declare lease uuid:=gen_random_uuid();proof jsonb;verified_at
 end$$;`;
 if(process.argv.includes('--inspect'))await sql('begin;'+migration+checks+'rollback;');
 else if(process.argv.includes('--configure')){
- await sql('begin;'+migration+'commit;');await sql('begin;'+checks+'rollback;');
+ await sql('begin;'+migration+'commit;');
  // Supabase Cron runs in UTC. 00:00–10:59 UTC is 07:00–17:59 WIB.
  await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='* 0-10 * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',active:=true);end loop;end$$`);
+ await sql('begin;'+checks+'rollback;');
 }
 const state=await sql(`select jsonb_build_object(
- 'jobs',(select jsonb_agg(jsonb_build_object('job',jobname,'schedule',schedule,'active',active,'source',substring(command from '/api/sync/inventory/([a-z-]+)'),'host',substring(command from 'https://([a-zA-Z0-9.-]+)'),'requestTimeoutMs',substring(command from 'timeout_milliseconds[[:space:]]*[:= >]+([0-9]+)'))) from cron.job where command like '%/api/sync/inventory/%' or jobname like 'inventory-%'),
+ 'jobs',(select jsonb_agg(jsonb_build_object('job',jobname,'schedule',schedule,'active',active,'source',substring(command from '/api/sync/inventory/([a-z-]+)'),'host',substring(command from 'https://([a-zA-Z0-9.-]+)'),'requestTimeoutMs',substring(command from 'timeout_milliseconds[[:space:]]*[:= >]+([0-9]+)'))) from cron.job where command like '%/api/sync/inventory/%' or jobname like 'inventory-%' or jobname in ('wms-warning-snapshot','wms-warning-notifications')),
+ 'cronRuns',(select jsonb_agg(to_jsonb(recent)) from (
+  select j.jobname,(r.start_time at time zone 'Asia/Jakarta')::date as day_wib,count(*) as runs,
+   count(*) filter(where extract(hour from r.start_time at time zone 'Asia/Jakarta') not between 7 and 17) as outside_work_hours
+  from cron.job_run_details r join cron.job j using(jobid) where r.start_time>=now()-interval '48 hours'
+   and (j.command like '%/api/sync/inventory/%' or j.jobname like 'inventory-%' or j.jobname in ('wms-warning-snapshot','wms-warning-notifications'))
+  group by 1,2 order by 2 desc,1
+ ) recent),
  'sources',(select jsonb_agg(jsonb_build_object('source',source,'status',status,'lastSuccess',last_success_at,'locked',locked_at,'hasVersion',source_version is not null,'lastFull',to_jsonb(s)->>'last_full_sync_at','lastDriveVerified',to_jsonb(s)->>'drive_verified_at')) from public.inventory_sync_status s),
  'transport',(select jsonb_agg(to_jsonb(t)) from (select status_code,timed_out,created,substring(content from '"source"[[:space:]]*:[[:space:]]*"([a-z_]+)"') as source,content ~ '"fastPath"[[:space:]]*:[[:space:]]*true' as fast_path,(content like '%1102%' or content ilike '%too many subrequests%') as worker_limit from net._http_response order by created desc limit 20) t),
  'recent',(select jsonb_agg(to_jsonb(h)) from (select source,status,duration_ms,source_row_count,substring(error_message from '^([A-Z_]+)') as error_code from public.inventory_sync_history order by started_at desc limit 18) h)) as state`);
