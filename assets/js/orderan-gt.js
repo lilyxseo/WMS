@@ -5,7 +5,7 @@ const qty = value => value == null ? '—' : number.format(value);
 const cell = value => escape(value || '—');
 const PAGE_SIZE = 15;
 const badgeColors = new Map([
-  ['permintaan baru','info'],['proses','info'],['packing','warning'],
+  ['baru','info'],['fullfil','success'],['fulfill','success'],['fulfilled','success'],['belum','danger'],['free','success'],['top','info'],['permintaan baru','info'],['proses','info'],['packing','warning'],
   ['siap kirim','success'],['terkirim','success'],['selesai','success'],['done','success'],
   ['close','muted'],['closed','muted'],['sudah dipicking','success'],
   ['masih kurang','warning'],['belum dipicking','danger'],
@@ -14,12 +14,12 @@ const badgeColors = new Map([
 const normalizeStatus = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g,' ');
 const statusColor = value => badgeColors.get(normalizeStatus(value)) || 'muted';
 const statusOrder = new Map([
-  ['permintaan baru',0],['proses',1],['packing',2],['siap kirim',3],
+  ['baru',0],['fullfil',4],['fulfill',4],['fulfilled',4],['permintaan baru',0],['proses',1],['packing',2],['siap kirim',3],
   ['stok kosong',5],['terkirim',6],['selesai',6],['done',6],['close',7],['closed',7]
 ]);
 const statusRank = status => statusOrder.get(normalizeStatus(status)) ?? 4;
-const matchesStatusGroup = (order, status) => normalizeStatus(status) !== 'permintaan baru'
-  || !order.items.some(item => ['close','closed'].includes(normalizeStatus(item.status)));
+const matchesStatusGroup = (order, status) => !['baru','permintaan baru'].includes(normalizeStatus(status))
+  || !order.items.some(item => [item.status,item.pickingStatus].some(value => ['close','closed'].includes(normalizeStatus(value))));
 function statusBadge(value) {
   if (!value) return '—';
   return `<span class="gt-badge gt-badge--${statusColor(value)}">${escape(value)}</span>`;
@@ -33,7 +33,7 @@ export function filterGtOrders(orders, view, search, {status='', pickingStatus='
     if ((status || pickingStatus) && !order.items.some(item =>
       (!status || item.status === status) && (!pickingStatus || item.pickingStatus === pickingStatus)
     )) return false;
-    const haystack = [order.customer,...order.items.flatMap(item => [item.sku,item.product,item.status,item.pickingStatus,item.payment])].join(' ').toLowerCase();
+    const haystack = [order.orderNumber,order.date,order.customer,...order.items.flatMap(item => [item.sku,item.product,item.status,item.pickingStatus,item.payment])].join(' ').toLowerCase();
     return terms.every(term => haystack.includes(term));
   });
 }
@@ -52,18 +52,19 @@ function orderMarkup(order) {
     ? order.items.reduce((total,item)=>total+(item[field] ?? 0),0)
     : null;
   const requested = totalQty('requested'), picked = totalQty('picked');
-  const progress = requested > 0 && order.items.every(item=>item.requested != null && item.picked != null)
-    ? Math.max(0,Math.min(requested,picked))
+  const progress = requested > 0 && order.items.every(item=>item.requested != null)
+    ? Math.max(0,Math.min(requested,picked ?? 0))
     : null;
   const fields = [
-    ['Nama produk','product'],['Qty request','requested',qty],['Qty picking','picked',qty],
-    ['Status','status',statusBadge],['Payment','payment'],['Status picking','pickingStatus',statusBadge],
-    ['Bulky','bulky',qty],['Retail','retail',qty],['Ket','note',statusBadge],['Remark','remark']
+    ['Nama Barang','product'],['Qty Order','requested',qty],['Qty Picked','picked',qty],
+    ['Status','status',statusBadge],['Payment','payment',statusBadge],['Hasil Kerja','pickingStatus',statusBadge],
+    ['Stok KST','stockKst',qty],['Stok NetSuite','stockNetsuite',qty],['Remark','remark']
   ];
-  return `<details class="gt-order" data-gt-row="${order.row}">
+  return `<details class="gt-order" data-gt-order="${escape(order.key)}">
     <summary>
       <span class="gt-order-summary">
         <strong>${escape(order.customer || 'Customer belum tercatat')}</strong>
+        <small>${[order.orderNumber,order.date].filter(Boolean).map(escape).join(' · ') || 'Nomor order belum tercatat'}</small>
         <small>${number.format(order.items.length)} item · ${number.format(skus.length)} SKU</small>
       </span>
       <span class="gt-order-picking">
@@ -78,7 +79,7 @@ function orderMarkup(order) {
     <div class="gt-table" tabindex="0" role="region" aria-label="Item order ${escape(order.customer || 'tanpa customer')}">
       <table role="table"><thead role="rowgroup"><tr role="row">${['SKU',...fields.map(([label])=>label)].map(label=>`<th scope="col" role="columnheader">${label}</th>`).join('')}</tr></thead>
       <tbody role="rowgroup">${order.items.map(item => `<tr role="row">
-        <td role="cell" class="gt-sku" data-label="SKU">${item.sku ? `<a href="/sku/${encodeURIComponent(item.sku)}">${escape(item.sku)}</a>` : '<span class="gt-badge gt-badge-warning">SKU kosong</span>'}</td>
+        <td role="cell" class="gt-sku" data-label="SKU"><a href="/sku/${encodeURIComponent(item.sku)}">${escape(item.sku)}</a></td>
         ${fields.map(([label,key,format=cell])=>`<td role="cell" data-label="${label}">${format(item[key])}</td>`).join('')}
       </tr>`).join('')}</tbody></table>
     </div>
@@ -95,9 +96,9 @@ export function mountGtOrders(root, {read,navigate}) {
   <div class="gt-workspace">
     <div class="gt-controls" data-gt-controls hidden>
       <div class="gt-search-row">
-        <label><span>Cari order</span><input type="search" data-gt-search placeholder="Customer, SKU, atau produk…"></label>
+        <label><span>Cari order</span><input type="search" data-gt-search placeholder="No. order, customer, SKU, atau produk…"></label>
         <label><span>Tampilkan</span><select data-gt-view aria-label="Tampilkan"><option value="active">Order berjalan</option><option value="all">Semua order</option></select></label>
-        <label><span>Status Picking</span><select data-gt-picking aria-label="Status Picking"><option value="">Semua status picking</option></select></label>
+        <label><span>Hasil Kerja</span><select data-gt-picking aria-label="Hasil Kerja"><option value="">Semua hasil kerja</option></select></label>
       </div>
       <button class="btn-ghost gt-reset" type="button" data-gt-reset hidden>Reset filter</button>
     </div>
@@ -127,14 +128,14 @@ export function mountGtOrders(root, {read,navigate}) {
     for (const card of el('status-cards').children) card.setAttribute('aria-pressed',String(card.dataset.status===status));
     el('reset').hidden = !search && view === 'active' && !status && !pickingStatus;
     const matches = filterGtOrders(orders,view,search,{status,pickingStatus});
-    const activeFilters = [view==='active'?'Order berjalan':'Semua order',status && `Status: ${status}`,pickingStatus && `Picking: ${pickingStatus}`,search.trim() && `Cari: ${search.trim()}`].filter(Boolean);
+    const activeFilters = [view==='active'?'Order berjalan':'Semua order',status && `Status: ${status}`,pickingStatus && `Hasil Kerja: ${pickingStatus}`,search.trim() && `Cari: ${search.trim()}`].filter(Boolean);
     el('results').hidden = false;
     el('results-count').textContent = `${number.format(matches.length)} order · ${activeFilters.join(' · ')}`;
     page = Math.min(page, Math.max(1, Math.ceil(matches.length/PAGE_SIZE)));
     const offset = (page-1)*PAGE_SIZE;
-    el('orders').innerHTML = matches.slice(offset,offset+PAGE_SIZE).map(orderMarkup).join('') || `<div class="gt-empty"><strong>${orders.length?'Tidak ada order yang cocok.':'Belum ada order di LIST GT ORDER.'}</strong>${orders.length?'<p>Coba ubah pencarian atau filter.</p>':''}</div>`;
+    el('orders').innerHTML = matches.slice(offset,offset+PAGE_SIZE).map(orderMarkup).join('') || `<div class="gt-empty"><strong>${orders.length?'Tidak ada order yang cocok.':'Belum ada order di PERMINTAAN GT.'}</strong>${orders.length?'<p>Coba ubah pencarian atau filter.</p>':''}</div>`;
     el('pager').hidden = !matches.length;
-    el('count').textContent = `${number.format(offset+1)}–${number.format(Math.min(offset+PAGE_SIZE,matches.length))} dari ${number.format(matches.length)} order · baris terbaru dulu`;
+    el('count').textContent = `${number.format(offset+1)}–${number.format(Math.min(offset+PAGE_SIZE,matches.length))} dari ${number.format(matches.length)} order · tanggal terbaru dulu`;
     el('prev').disabled = page===1;
     el('next').disabled = offset+PAGE_SIZE>=matches.length;
   }
@@ -144,8 +145,8 @@ export function mountGtOrders(root, {read,navigate}) {
     controller = request;
     el('refresh').disabled = true;
     el('loading').hidden = loaded;
-    const expanded = new Set([...el('orders').querySelectorAll('details[open]')].map(order=>order.dataset.gtRow));
-    el('feedback').textContent = 'Memuat LIST GT ORDER…';
+    const expanded = new Set([...el('orders').querySelectorAll('details[open]')].map(order=>order.dataset.gtOrder));
+    el('feedback').textContent = 'Memuat PERMINTAAN GT…';
     try {
       const data = await read(request.signal);
       if (request.signal.aborted) return;
@@ -155,7 +156,7 @@ export function mountGtOrders(root, {read,navigate}) {
       const values = [...new Set(orders.flatMap(order=>order.items.map(item=>item.pickingStatus)).filter(Boolean))];
       if (selected && !values.includes(selected)) values.push(selected);
       values.sort((left,right)=>left.localeCompare(right,'id'));
-      picking.replaceChildren(new Option('Semua status picking',''),...values.map(value=>new Option(value,value)));
+      picking.replaceChildren(new Option('Semua hasil kerja',''),...values.map(value=>new Option(value,value)));
       picking.value = selected;
       const active = orders.filter(order=>order.active);
       el('metrics').innerHTML = [[active.length,'Order berjalan'],[active.reduce((total,order)=>total+order.items.length,0),'Item pada order berjalan']].map(([value,label])=>`<div class="metric"><span class="k">${label}</span><strong class="v">${number.format(value)}</strong></div>`).join('');
@@ -167,7 +168,7 @@ export function mountGtOrders(root, {read,navigate}) {
       el('feedback').textContent = `Terakhir dibaca ${date.format(new Date(data.lastReadAt))} WIB`;
       loaded = true;
       render();
-      for (const order of el('orders').querySelectorAll('details')) order.open = expanded.has(order.dataset.gtRow);
+      for (const order of el('orders').querySelectorAll('details')) order.open = expanded.has(order.dataset.gtOrder);
     } catch (error) {
       if (!request.signal.aborted) el('feedback').textContent = (error.message || 'Gagal memuat Orderan GT.') + (loaded ? ' Data sebelumnya masih ditampilkan.' : '');
     } finally {
