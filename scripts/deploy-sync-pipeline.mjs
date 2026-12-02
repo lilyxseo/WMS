@@ -25,7 +25,7 @@ const checks=`do $$declare lease uuid:=gen_random_uuid();proof jsonb;verified_at
  proof:=public.acquire_inventory_sync_fast('kartu_stok',lease,120);
  if proof->'drive_proof' is distinct from 'null'::jsonb then raise exception 'Expired Drive proof accepted';end if;
  perform public.finish_inventory_sync_unchanged('kartu_stok',lease);
- update public.inventory_sync_status set last_full_sync_at=now()-interval '31 minutes' where source='kartu_stok';
+ update public.inventory_sync_status set last_full_sync_at=now()-interval '121 minutes' where source='kartu_stok';
  proof:=public.acquire_inventory_sync_fast('kartu_stok',lease,120);if proof->>'allow_fast'='true' then raise exception 'Full comparison interval ignored';end if;
  if public.inventory_client_versions()->>'kartuStokVersion'<>repeat('a',64) then raise exception 'Committed version changed while locked';end if;
  if has_function_privilege('anon','public.request_inventory_refresh(text[])','EXECUTE') or has_function_privilege('authenticated','public.inventory_client_versions()','EXECUTE') then raise exception 'Public sync access';end if;
@@ -48,10 +48,12 @@ else if(process.argv.includes('--configure')){
    if substring(task.command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') then
     perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',
      command:=public.inventory_sync_http_command(task.command));
-   elsif task.jobname in ('inventory-netsuite','wms-warning-notifications') then
+   elsif task.jobname='inventory-netsuite' then
     perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *');
+   elsif task.jobname='wms-warning-notifications' then
+    perform cron.alter_job(task.jobid,schedule:='5,35 0-10 * * *');
    elsif task.jobname='wms-warning-snapshot' then
-    perform cron.alter_job(task.jobid,schedule:='2-59/10 0-10 * * *');
+    perform cron.alter_job(task.jobid,schedule:='2,32 0-10 * * *');
    end if;
   end loop;
  end $$`, 'Configure inventory and Warning cron');

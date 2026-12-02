@@ -10,12 +10,12 @@ begin
  return jsonb_build_object(
   'acquired', acquired,
   'source_version', prior.source_version,
-  'allow_fast', acquired and prior.status='success' and prior.locked_at is null and prior.last_full_sync_at>now()-interval '30 minutes',
+  'allow_fast', acquired and prior.status='success' and prior.locked_at is null and prior.last_full_sync_at>now()-interval '2 hours',
   'drive_proof', case when acquired and prior.status='success' and prior.locked_at is null
    and prior.drive_verified_at=prior.last_success_at
    -- Formula results can change without a new Drive version.
    and prior.drive_verified_at>now()-interval '9 minutes'
-   and prior.last_full_sync_at>now()-interval '30 minutes' then prior.drive_sync_proof end
+   and prior.last_full_sync_at>now()-interval '2 hours' then prior.drive_sync_proof end
  );
 end$$;
 create or replace function public.finish_inventory_sync_fast(p_source text,p_lock_id uuid,p_row_count integer,p_inserted_count integer,p_updated_count integer,p_deleted_count integer,p_duration_ms integer,p_source_version text,p_full boolean default true) returns void language plpgsql security definer set search_path=public as $$

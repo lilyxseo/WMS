@@ -2,6 +2,7 @@ import {getSecretSupabaseConfig} from './_supabase-config.js';
 import {consolidateOutboundWarnings,queryInventoryWarnings,summarizeInventoryWarnings} from './_inventory-warnings.js';
 
 const freshObservationMs = 15 * 60 * 1000;
+const freshBaselineMs = 35 * 60 * 1000;
 
 export async function readWarningSnapshot(env,options={}){
  const {url,key}=getSecretSupabaseConfig(env);
@@ -28,7 +29,10 @@ export async function readWarningSnapshot(env,options={}){
  const snapshot=useObservation?observation:record.payload;
  const displayedAt=useObservation?record.observed_at:record.published_at;
  const age=Date.now()-Date.parse(displayedAt);
- const snapshotStale=(!useObservation&&!!record.last_error)||!Number.isFinite(age)||age<0||age>freshObservationMs;
+ // Keep the complete dashboard baseline readable between half-hour checks.
+ // WhatsApp and partial observations keep the shorter verification window.
+ const freshnessMs=notifications||useObservation||snapshot?.partial?freshObservationMs:freshBaselineMs;
+ const snapshotStale=(!useObservation&&!!record.last_error)||!Number.isFinite(age)||age<0||age>freshnessMs;
  if(!snapshot||!Array.isArray(snapshot.rows))throw Error('Hasil pemeriksaan server belum tersedia.');
  const rows=notifications?snapshot.rows:consolidateOutboundWarnings(snapshot.rows);
  const summary=rows.length===snapshot.rows.length?snapshot.summary:{...snapshot.summary,...summarizeInventoryWarnings(rows)};

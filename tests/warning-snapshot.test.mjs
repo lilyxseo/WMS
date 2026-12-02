@@ -113,3 +113,14 @@ test('scheduled Warning refresh reads inventory once and preserves verified part
  assert.equal((await response.json()).status,'retained');
  assert.equal(loads,1);
 });
+
+test('complete Warning remains current between scheduled scans without extending the notification window',async t=>{
+ const original=globalThis.fetch;
+ t.after(()=>globalThis.fetch=original);
+ const record={payload:snapshot,published_at:new Date(Date.now()-31*60000).toISOString()};
+ globalThis.fetch=async()=>Response.json([record]);
+ assert.equal((await readWarningSnapshot(env)).snapshotStale,false);
+ assert.equal((await readWarningSnapshot(env,{notifications:true})).snapshotStale,true);
+ record.published_at=new Date(Date.now()-36*60000).toISOString();
+ assert.equal((await readWarningSnapshot(env)).snapshotStale,true);
+});
