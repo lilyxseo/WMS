@@ -1,5 +1,5 @@
 import {mountInventoryHistory} from './inventory-history.js?v=__APP_VERSION__';
-import {mountGtOrders} from './orderan-gt.js?v=__APP_VERSION__&sheet=permintaan';
+import {mountGtOrders} from './orderan-gt.js?v=__APP_VERSION__&sheet=1863892024';
 import {BALIKAN_BASE_COLUMNS} from './balikan-columns.js';
 import {assetEditorFields,assetToday} from './asset-editor.js';
 import {createMovementDelivery} from './movement-delivery.js?v=__APP_VERSION__';
@@ -873,6 +873,7 @@ if(page==='orderan-gt'){
  gtOrdersController ??= mountGtOrders(document.getElementById('orderanGtApp'),{navigate:navigateTo,read:async signal=>{
   const {res,data}=await fetchJsonSafe('/api/orderan-gt',{signal,cache:'no-store'});
   if(!res.ok||!data?.success)throw Error(data?.message||'Gagal memuat Orderan GT.');
+  if(data.source?.sheetId!==1863892024)throw Error('Versi data PERMINTAAN GT belum tersedia. Coba perbarui beberapa saat lagi.');
   return data;
  }});
  return;

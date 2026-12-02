@@ -37,19 +37,22 @@ test('PERMINTAAN GT uses the second-row headers, groups by No_Order and sorts ne
   assert.equal(filterGtOrders(orders,'active','',{status:'BARU',pickingStatus:'PACKING'}).length,0);
 });
 
-test('GT endpoint requires a session and reads only the configured spreadsheet and new tab',async()=>{
+test('GT endpoint requires a session and pins the spreadsheet and tab from the supplied link',async()=>{
   const context={request:new Request('https://wms.example/api/orderan-gt'),env:{GT_ORDER_SPREADSHEET_ID:'A'.repeat(35),SHEET_ID_2026:'B'.repeat(35)}};
   const getToken=async()=>{throw Error('Unexpected token call');};
   assert.equal((await handleGtOrders(context,{authorize:async()=>false,getToken})).status,401);
-  const response=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async input=>{
+  const response=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async (input,options)=>{
     const url=new URL(input);
     assert.equal(url.hostname,'sheets.googleapis.com');
-    assert.equal(url.pathname,`/v4/spreadsheets/${context.env.GT_ORDER_SPREADSHEET_ID}`);
-    assert.equal(url.searchParams.get('ranges'),"'PERMINTAAN GT'!A:Z");
-    return Response.json({sheets:[sheet]});
+    assert.equal(url.pathname,'/v4/spreadsheets/1fHt6hcDZ2VaLwtElz9CuASfEB7SByEX_VIMup0-EQfo:getByDataFilter');
+    assert.equal(options.method,'POST');
+    assert.deepEqual(JSON.parse(options.body),{dataFilters:[{gridRange:{sheetId:1863892024,endColumnIndex:26}}],includeGridData:true});
+    return Response.json({sheets:[{...sheet,properties:{...sheet.properties,title:'PERMINTAAN GT  '}}]});
   }});
   assert.equal(response.status,200);
-  assert.equal((await response.json()).orders[0].items[0].sku,'0012');
+  const payload=await response.json();
+  assert.deepEqual(payload.source,{sheetId:1863892024,title:'PERMINTAAN GT'});
+  assert.equal(payload.orders[0].items[0].sku,'0012');
   const wrong=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async()=>Response.json({sheets:[{...sheet,properties:{sheetId:784945780,title:'LIST GT ORDER'}}]})});
   assert.equal(wrong.status,503);
 });

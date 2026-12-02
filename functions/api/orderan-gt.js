@@ -1,6 +1,7 @@
 import {getRequestRole} from './_authz.js';
 import {getGoogleAccessToken} from './_google-auth.js';
 
+const SPREADSHEET_ID = '1fHt6hcDZ2VaLwtElz9CuASfEB7SByEX_VIMup0-EQfo';
 const SHEET_TITLE = 'PERMINTAAN GT';
 const SHEET_ID = 1863892024;
 const required = {
@@ -79,16 +80,27 @@ export function readGtOrders(sheet) {
 export async function handleGtOrders({request,env},{authorize=getRequestRole,getToken=getGoogleAccessToken,fetchFn=fetch}={}) {
   if (!await authorize(request,env)) return json({success:false,message:'Silakan login kembali.'},401);
   try {
-    const spreadsheet = String(env.GT_ORDER_SPREADSHEET_ID || env.SHEET_ID_2026 || env.GOOGLE_SHEET_ID || '').trim();
-    if (!/^[\w-]{20,}$/.test(spreadsheet)) return json({success:false,message:'Spreadsheet Orderan GT belum dikonfigurasi.'},503);
     const token = await getToken(env);
-    const params = new URLSearchParams({ranges:`'${SHEET_TITLE}'!A:Z`,fields:'sheets(properties(sheetId,title),data(startRow,rowData(values(formattedValue,effectiveValue(numberValue)))))'});
-    const response = await fetchFn(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheet}?${params}`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(20000)});
+    const params = new URLSearchParams({
+      fields:'sheets(properties(sheetId,title),data(startRow,rowData(values(formattedValue,effectiveValue(numberValue)))))',
+    });
+    const response = await fetchFn(`https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:getByDataFilter?${params}`,{
+      method:'POST',
+      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      body:JSON.stringify({dataFilters:[{gridRange:{sheetId:SHEET_ID,endColumnIndex:26}}],includeGridData:true}),
+      signal:AbortSignal.timeout(20000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return json({success:false,message:'Akun Google WMS belum bisa membaca spreadsheet PERMINTAAN GT. Periksa izin berbagi spreadsheet.'},503);
+    }
     if (!response.ok) throw Error('Spreadsheet tidak dapat dibaca.');
     const data = await response.json();
-    const sheet = data.sheets?.find(sheet => sheet.properties?.sheetId === SHEET_ID && sheet.properties.title === SHEET_TITLE);
-    if (!sheet) return json({success:false,message:'Tab PERMINTAAN GT tidak ditemukan di spreadsheet yang dikonfigurasi.'},503);
-    return json({success:true,orders:readGtOrders(sheet),lastReadAt:new Date().toISOString()});
+    const sheet = data.sheets?.find(sheet => sheet.properties?.sheetId === SHEET_ID);
+    if (!sheet) return json({success:false,message:'Tab PERMINTAAN GT tidak ditemukan di spreadsheet sumber.'},503);
+    return json({
+      success:true,source:{sheetId:SHEET_ID,title:sheet.properties.title.trim()},
+      orders:readGtOrders(sheet),lastReadAt:new Date().toISOString(),
+    });
   } catch {
     return json({success:false,message:'Gagal membaca PERMINTAAN GT. Coba lagi atau periksa akses Google Sheets.'},503);
   }

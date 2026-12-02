@@ -89,7 +89,7 @@ function orderMarkup(order) {
 export function mountGtOrders(root, {read,navigate}) {
   let orders = [], view = 'active', status = '', page = 1, controller, loaded = false;
   root.innerHTML = `<header class="gt-heading">
-    <div><h1 id="orderan-gt-title">Orderan GT</h1><p>Pantau status order dan progres picking.</p></div>
+    <div><h1 id="orderan-gt-title">Orderan GT</h1><p>Sumber PERMINTAAN GT · Pantau status order dan progres picking.</p></div>
     <button class="btn-ghost" type="button" data-gt-refresh>Perbarui data</button>
   </header>
   <div class="gt-metrics" data-gt-metrics hidden></div>
