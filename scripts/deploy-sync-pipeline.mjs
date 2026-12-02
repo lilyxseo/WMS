@@ -41,7 +41,20 @@ if(process.argv.includes('--inspect'))await sql('begin;'+migration+checks+'rollb
 else if(process.argv.includes('--configure')){
  await sql('begin;'+migration+'commit;', 'Apply synchronization schema');
  // Supabase Cron runs in UTC. 00:00–10:59 UTC is 07:00–17:59 WIB.
- await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',active:=true);end loop;end$$`, 'Configure inventory cron');
+ await sql(`do $$
+ declare task record;
+ begin
+  for task in select jobid,jobname,command from cron.job where active loop
+   if substring(task.command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') then
+    perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',
+     command:=public.inventory_sync_http_command(task.command));
+   elsif task.jobname in ('inventory-netsuite','wms-warning-notifications') then
+    perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *');
+   elsif task.jobname='wms-warning-snapshot' then
+    perform cron.alter_job(task.jobid,schedule:='2-59/10 0-10 * * *');
+   end if;
+  end loop;
+ end $$`, 'Configure inventory and Warning cron');
  await sql('begin;'+checks+'rollback;', 'Verify synchronization behavior');
 }
 const state=await sql(`select jsonb_build_object(
@@ -56,4 +69,5 @@ const state=await sql(`select jsonb_build_object(
  'sources',(select jsonb_agg(jsonb_build_object('source',source,'status',status,'lastSuccess',last_success_at,'locked',locked_at,'hasVersion',source_version is not null,'lastFull',to_jsonb(s)->>'last_full_sync_at','lastDriveVerified',to_jsonb(s)->>'drive_verified_at')) from public.inventory_sync_status s),
  'transport',(select jsonb_agg(to_jsonb(t)) from (select status_code,timed_out,created,substring(content from '"source"[[:space:]]*:[[:space:]]*"([a-z_]+)"') as source,content ~ '"fastPath"[[:space:]]*:[[:space:]]*true' as fast_path,(content like '%1102%' or content ilike '%too many subrequests%') as worker_limit from net._http_response order by created desc limit 20) t),
  'recent',(select jsonb_agg(to_jsonb(h)) from (select source,status,duration_ms,source_row_count,substring(error_message from '^([A-Z_]+)') as error_code from public.inventory_sync_history order by started_at desc limit 18) h)) as state`);
-const result=JSON.stringify(state[0]?.state||{});if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,`result=${result}\n`);console.log('Read-only synchronization metadata inspected.');
+const result=JSON.stringify(state[0]?.state||{});if(process.env.GITHUB_OUTPUT)await appendFile(process.env.GITHUB_OUTPUT,`result=${result}\n`);
+if(process.env.GITHUB_STEP_SUMMARY){const {jobs=[],cronRuns=[]}=state[0]?.state||{};await appendFile(process.env.GITHUB_STEP_SUMMARY,`## Inventory and Warning cron\n\n| Job | UTC schedule | Active |\n| --- | --- | --- |\n${(jobs||[]).map(job=>`| ${job.job} | ${job.schedule} | ${job.active} |`).join('\n')}\n\n| Job | Date (WIB) | Runs | Outside work hours |\n| --- | --- | --- | --- |\n${(cronRuns||[]).map(run=>`| ${run.jobname} | ${run.day_wib} | ${run.runs} | ${run.outside_work_hours} |`).join('\n')}\n`);}console.log('Read-only synchronization metadata inspected.');

@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      SUPABASE_PROJECT_REF: udullprykzdskrxmbbkj
+      SUPABASE_PROJECT_REF: hexavlkerbgpirkpsfte
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
