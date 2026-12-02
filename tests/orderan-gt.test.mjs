@@ -37,17 +37,21 @@ test('PERMINTAAN GT uses the second-row headers, groups by No_Order and sorts ne
   assert.equal(filterGtOrders(orders,'active','',{status:'BARU',pickingStatus:'PACKING'}).length,0);
 });
 
-test('GT endpoint requires a session and pins the spreadsheet and tab from the supplied link',async()=>{
+test('GT endpoint requires a session and resolves and verifies the target tab across known spreadsheets',async()=>{
   const context={request:new Request('https://wms.example/api/orderan-gt'),env:{GT_ORDER_SPREADSHEET_ID:'A'.repeat(35),SHEET_ID_2026:'B'.repeat(35)}};
   const getToken=async()=>{throw Error('Unexpected token call');};
   assert.equal((await handleGtOrders(context,{authorize:async()=>false,getToken})).status,401);
   const response=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async (input,options)=>{
     const url=new URL(input);
     assert.equal(url.hostname,'sheets.googleapis.com');
-    assert.equal(url.pathname,'/v4/spreadsheets/1fHt6hcDZ2VaLwtElz9CuASfEB7SByEX_VIMup0-EQfo:getByDataFilter');
-    assert.equal(options.method,'POST');
-    assert.deepEqual(JSON.parse(options.body),{dataFilters:[{gridRange:{sheetId:1863892024,endColumnIndex:26}}],includeGridData:true});
-    return Response.json({sheets:[{...sheet,properties:{...sheet.properties,title:'PERMINTAAN GT  '}}]});
+    assert.equal(options.method,undefined);
+    if(url.pathname.endsWith(context.env.GT_ORDER_SPREADSHEET_ID))return new Response(null,{status:404});
+    assert.equal(url.pathname,`/v4/spreadsheets/${context.env.SHEET_ID_2026}`);
+    const ranges=url.searchParams.get('ranges');
+    const target={properties:{...sheet.properties,title:'PERMINTAAN GT  '}};
+    if(!ranges)return Response.json({sheets:[target]});
+    assert.equal(ranges,"'PERMINTAAN GT  '!A:Z");
+    return Response.json({sheets:[{...sheet,...target}]});
   }});
   assert.equal(response.status,200);
   const payload=await response.json();
@@ -55,6 +59,11 @@ test('GT endpoint requires a session and pins the spreadsheet and tab from the s
   assert.equal(payload.orders[0].items[0].sku,'0012');
   const wrong=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async()=>Response.json({sheets:[{...sheet,properties:{sheetId:784945780,title:'LIST GT ORDER'}}]})});
   assert.equal(wrong.status,503);
+  assert.equal((await wrong.json()).code,'GT_TAB_NOT_FOUND');
+  const denied=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async()=>new Response(null,{status:403})});
+  assert.equal((await denied.json()).code,'GT_SHEET_ACCESS');
+  const invalid=await handleGtOrders(context,{authorize:async()=>true,getToken:async()=>'mock',fetchFn:async()=>Response.json({sheets:[{properties:sheet.properties}]})});
+  assert.equal((await invalid.json()).code,'GT_INVALID_HEADERS');
 });
 
 test('order activity respects sheet status and shipping, with Close overriding mixed orders',()=>{

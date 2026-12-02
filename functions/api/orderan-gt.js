@@ -44,7 +44,7 @@ export function readGtOrders(sheet) {
   const offset = grid?.startRow ?? 0;
   const headers = rows.slice(0,10).map(row => (row.values || []).map(cell => normalize(cell.formattedValue)));
   const header = headers.find(row => Object.values(required).every(labels => labels.some(label => row.includes(label))));
-  if (!header) throw Error('Header PERMINTAAN GT tidak sesuai.');
+  if (!header) throw Object.assign(Error('Header PERMINTAAN GT tidak sesuai.'),{code:'GT_INVALID_HEADERS'});
   const columns = Object.fromEntries(Object.entries({...required,...optional})
     .map(([key,labels]) => [key,header.findIndex(label => labels.includes(label))]));
   const orders = new Map();
@@ -79,30 +79,66 @@ export function readGtOrders(sheet) {
 
 export async function handleGtOrders({request,env},{authorize=getRequestRole,getToken=getGoogleAccessToken,fetchFn=fetch}={}) {
   if (!await authorize(request,env)) return json({success:false,message:'Silakan login kembali.'},401);
+  let token;
   try {
-    const token = await getToken(env);
-    const params = new URLSearchParams({
-      fields:'sheets(properties(sheetId,title),data(startRow,rowData(values(formattedValue,effectiveValue(numberValue)))))',
-    });
-    const response = await fetchFn(`https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:getByDataFilter?${params}`,{
-      method:'POST',
-      headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
-      body:JSON.stringify({dataFilters:[{gridRange:{sheetId:SHEET_ID,endColumnIndex:26}}],includeGridData:true}),
-      signal:AbortSignal.timeout(20000),
-    });
-    if (response.status === 401 || response.status === 403) {
-      return json({success:false,message:'Akun Google WMS belum bisa membaca spreadsheet PERMINTAAN GT. Periksa izin berbagi spreadsheet.'},503);
-    }
-    if (!response.ok) throw Error('Spreadsheet tidak dapat dibaca.');
-    const data = await response.json();
-    const sheet = data.sheets?.find(sheet => sheet.properties?.sheetId === SHEET_ID);
-    if (!sheet) return json({success:false,message:'Tab PERMINTAAN GT tidak ditemukan di spreadsheet sumber.'},503);
-    return json({
-      success:true,source:{sheetId:SHEET_ID,title:sheet.properties.title.trim()},
-      orders:readGtOrders(sheet),lastReadAt:new Date().toISOString(),
-    });
+    token = await getToken(env);
   } catch {
-    return json({success:false,message:'Gagal membaca PERMINTAAN GT. Coba lagi atau periksa akses Google Sheets.'},503);
+    return json({success:false,code:'GT_GOOGLE_AUTH',message:'Koneksi akun Google WMS gagal. Coba lagi atau hubungi admin.'},503);
   }
+
+  const spreadsheets = [...new Set([env.GT_ORDER_SPREADSHEET_ID,env.SHEET_ID_2026,SPREADSHEET_ID,env.GOOGLE_SHEET_ID]
+    .map(value => String(value ?? '').trim()).filter(value => /^[\w-]{20,}$/.test(value)))];
+  const read = (id,params) => fetchFn(`https://sheets.googleapis.com/v4/spreadsheets/${id}?${new URLSearchParams(params)}`,{
+    headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(6000),
+  });
+  const failures = new Set();
+  try {
+    for (const id of spreadsheets) {
+      const metadata = await read(id,{fields:'sheets(properties(sheetId,title))'});
+      if (!metadata.ok) {
+        failures.add(metadata.status);
+        if ([403,404].includes(metadata.status)) continue;
+        break;
+      }
+      const book = await metadata.json();
+      const tab = book.sheets?.find(({properties}) => properties?.sheetId === SHEET_ID && properties.title?.trim() === SHEET_TITLE);
+      if (!tab) {
+        failures.add('missing_tab');
+        continue;
+      }
+      const title = tab.properties.title;
+      const response = await read(id,{
+        ranges:`'${title.replaceAll("'", "''")}'!A:Z`,
+        fields:'sheets(properties(sheetId,title),data(startRow,rowData(values(formattedValue,effectiveValue(numberValue)))))',
+      });
+      if (!response.ok) {
+        failures.add(response.status);
+        break;
+      }
+      const data = await response.json();
+      const sheet = data.sheets?.find(({properties}) => properties?.sheetId === SHEET_ID);
+      if (!sheet) {
+        failures.add('missing_tab');
+        continue;
+      }
+      return json({
+        success:true,source:{sheetId:SHEET_ID,title:SHEET_TITLE},
+        orders:readGtOrders(sheet),lastReadAt:new Date().toISOString(),
+      });
+    }
+  } catch(error) {
+    if (error.code === 'GT_INVALID_HEADERS') {
+      return json({success:false,code:error.code,message:'Tab PERMINTAAN GT ditemukan, tetapi header order belum sesuai. Periksa No_Order, SKU, Qty_Order, Status, dan Hasil Kerja.'},503);
+    }
+    failures.add('read_error');
+  }
+  console.warn('[Orderan GT] Sheet read failed',...failures);
+  if (failures.has(401) || failures.has(403)) {
+    return json({success:false,code:'GT_SHEET_ACCESS',message:'Google menolak akses ke spreadsheet PERMINTAAN GT. Periksa izin berbagi untuk akun Google WMS.'},503);
+  }
+  if (failures.has('missing_tab') || failures.has(404)) {
+    return json({success:false,code:'GT_TAB_NOT_FOUND',message:'Tab PERMINTAAN GT (gid 1863892024) belum ditemukan di spreadsheet yang bisa dibaca WMS.'},503);
+  }
+  return json({success:false,code:'GT_READ_FAILED',message:'Google Sheets belum berhasil mengirim data PERMINTAAN GT. Coba lagi sebentar.'},503);
 }
 export const onRequestGet = context => handleGtOrders(context);
