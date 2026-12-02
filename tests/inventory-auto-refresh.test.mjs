@@ -16,7 +16,7 @@ test('inventory version endpoint returns metadata only and remains authenticated
 });
 
 test('version watcher pauses when hidden or offline and checks lifecycle signals', () => {
-  assert.match(frontend, /INVENTORY_VERSION_CHECK_INTERVAL_MS=10\*1000/);
+  assert.match(frontend, /INVENTORY_VERSION_CHECK_INTERVAL_MS=60\*1000/);
   assert.match(frontend, /document\.hidden\|\|navigator\.onLine===false/);
   assert.match(frontend, /visibilitychange/);
   assert.match(frontend, /window\.addEventListener\('focus'/);
@@ -37,10 +37,10 @@ test('route refresh is scoped, abortable, and preserves transaction view state',
 
 const vm=await import('node:vm');
 test('lightweight entry routes start version monitoring before returning without warehouse hydration',async()=>{
- const code=frontend.slice(frontend.indexOf('async function initAppData()'),frontend.indexOf('async function refreshDataInBackground()'));
+ const code=frontend.slice(frontend.indexOf('async function initAppData()'),frontend.indexOf('function getLastSyncTs()'));
  for(const path of ['/','/dashboard','/barang-masuk','/barang-keluar','/search','/warning','/sku/SKU1']){
   let watchers=0,hydrations=0;
-  const context=vm.createContext({hasInitializedDataFlow:false,startInventoryVersionWatcher:()=>watchers++,console:{log(){},error(){}},location:{pathname:path},window:{},startInitialPrefetch(){},loadInventorySyncStatus:async()=>{},hideInitialLoader(){},setMainContentLoading(){},hydrateModuleCachesFromDb:async()=>hydrations++});
+  const context=vm.createContext({hasInitializedDataFlow:false,startInventoryVersionWatcher:()=>watchers++,console:{log(){},error(){}},location:{pathname:path},window:{},loadInventorySyncStatus:async()=>{},hideInitialLoader(){},setMainContentLoading(){},hydrateModuleCachesFromDb:async()=>hydrations++});
   vm.runInContext(code,context);await context.initAppData();await context.initAppData();assert.equal(watchers,1,path);assert.equal(hydrations,0,path);
  }
 });
@@ -78,19 +78,18 @@ test('Asset Store background revalidation preserves pagination and search filter
 });
 
 test('automatic browser refresh uses 07:00 through 17:59 WIB every day', () => {
-  let now, syncs = 0, checks = 0, liveReads = 0, tick;
+  let now, checks = 0, liveReads = 0, tick;
   const handlers = {};
   const context = vm.createContext({
     Date: class extends Date { static now() { return now; } },
-    REFRESH_STATE: { isRefreshing: false }, isSyncing: false, shouldAutoSyncNow: () => true,
-    syncData: () => syncs++, checkInventoryVersion: () => checks++,
+    checkInventoryVersion: () => checks++,
     refreshVisibleSpreadsheetPage: () => liveReads++,
     INVENTORY_VERSION_STATE: { lastCheckAt: 0 }, INVENTORY_VERSION_CHECK_INTERVAL_MS: 1000,
     setInterval: callback => { tick = callback; return 1; },
     window: { addEventListener: (event, callback) => { handlers[event] = callback; } },
     document: { addEventListener: (event, callback) => { handlers[event] = callback; } },
   });
-  vm.runInContext(frontend.slice(frontend.indexOf('function isInventoryAutoRefreshTime'), frontend.indexOf('function startAutoSync'))
+  vm.runInContext(frontend.slice(frontend.indexOf('function isInventoryAutoRefreshTime'), frontend.indexOf('const INVENTORY_VERSION_STATE'))
     + frontend.slice(frontend.indexOf('function checkInventoryVersionDuringWorkHours'), frontend.indexOf('async function loadAllData')), context);
   now = Date.parse('2026-11-28T23:59:59Z');
   context.startInventoryVersionWatcher();
@@ -101,13 +100,12 @@ test('automatic browser refresh uses 07:00 through 17:59 WIB every day', () => {
     ['2026-11-29T10:59:59Z', true],
     ['2026-11-29T11:00:00Z', false],
   ]) {
-    syncs = checks = liveReads = 0;
+    checks = liveReads = 0;
     now = Date.parse(utc);
-    context.maybeAutoSync();
     tick();
     handlers.focus();
     handlers.online();
     handlers.visibilitychange();
-    assert.deepEqual([syncs, checks, liveReads], expected ? [1, 4, 1] : [0, 0, 0]);
+    assert.deepEqual([checks, liveReads], expected ? [4, 1] : [0, 0]);
   }
 });

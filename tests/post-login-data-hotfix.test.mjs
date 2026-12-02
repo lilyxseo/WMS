@@ -13,12 +13,12 @@ test('login persists and verifies the session before protected startup requests'
   assert.match(auth.slice(getSession), /sessionData\?\.session\?\.access_token/);
   const login = main.slice(main.indexOf('form.addEventListener("submit"'), main.indexOf("signupForm?.addEventListener"));
   assert.ok(login.indexOf('supabase.auth.getSession()') < login.indexOf('isAuthStateReady=true'));
-  assert.ok(login.indexOf('isAuthStateReady=true') < login.indexOf('void startInitialPrefetch()'));
+  assert.ok(login.indexOf('isAuthStateReady=true') < login.indexOf('void initAppData()'));
   assert.doesNotMatch(login, /await initAppData\(\)/);
 });
 
-test('dashboard prefetch and sync-status reads are non-blocking and use current auth headers', () => {
-  assert.match(main, /void startInitialPrefetch\(\);\s*void loadInventorySyncStatus\(\)/);
+test('dashboard and sync-status reads are non-blocking and use current auth headers', () => {
+  assert.match(main, /startInventoryVersionWatcher\(\);[\s\S]*?void loadInventorySyncStatus\(\)/);
   for (const endpoint of ['/api/dashboard-summary', '/api/inventory-sync-status']) {
     const call = main.slice(main.indexOf(`fetchJsonSafe('${endpoint}'`) - 100, main.indexOf(`fetchJsonSafe('${endpoint}'`) + 180);
     assert.match(call, /await getAuthHeaders\(\)/);

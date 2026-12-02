@@ -51,7 +51,7 @@ test("startup never schedules inventory preload before session restoration", () 
 });
 
 test("inventory hydration is gated by ready authenticated state and access token", () => {
-  const preload = mainSource.slice(mainSource.indexOf("async function startBackgroundPreload"), mainSource.indexOf("function preloadInventoryData"));
+  const preload = mainSource.slice(mainSource.indexOf("async function hydrateAllDataOnInit"), mainSource.indexOf("function preloadInventoryData"));
   assert.match(preload, /if\(!isAuthStateReady\|\|!user\)return null;/);
   assert.match(preload, /const authHeaders=await getAuthHeaders\(\)\.catch\(\(\)=>\(\{\}\)\);\s*if\(!authHeaders\.Authorization\)return null;/);
 });

@@ -14,7 +14,7 @@ begin
   'drive_proof', case when acquired and prior.status='success' and prior.locked_at is null
    and prior.drive_verified_at=prior.last_success_at
    -- Formula results can change without a new Drive version.
-   and prior.drive_verified_at>now()-interval '10 minutes'
+   and prior.drive_verified_at>now()-interval '9 minutes'
    and prior.last_full_sync_at>now()-interval '30 minutes' then prior.drive_sync_proof end
  );
 end$$;

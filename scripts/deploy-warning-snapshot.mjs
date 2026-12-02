@@ -14,6 +14,12 @@ do $$declare owner uuid:=gen_random_uuid();other uuid:=gen_random_uuid();sample 
  if not public.warning_snapshot_claim(other) then raise exception 'Lease release';end if;
  if public.warning_snapshot_publish(other,jsonb_set(sample,'{rows}','[]')) then raise exception 'Partial replaced existing snapshot';end if;
  if (select jsonb_array_length(payload->'rows') from public.inventory_warning_snapshot where id)<>1 then raise exception 'Previous snapshot lost';end if;
+ if not public.warning_snapshot_claim(other) then raise exception 'Lease release after partial';end if;
+ sample:=sample||jsonb_build_object('partial',false,'verification',
+  (select jsonb_agg(jsonb_build_object('ready',true)) from generate_series(1,5)));
+ if not public.warning_snapshot_publish(other,sample) then raise exception 'Complete snapshot unavailable';end if;
+ if exists(select 1 from public.inventory_warning_snapshot where id and (payload is distinct from sample or observed_payload is not null))
+ then raise exception 'Complete snapshot payload duplicated';end if;
 end$$;rollback;`;
 if(process.argv.includes('--inspect')){
  await sql('begin;'+migration+'rollback;');

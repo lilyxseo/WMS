@@ -12,10 +12,10 @@ function bodyBetween(start, end) {
   return source.slice(startIndex, endIndex);
 }
 
-test('dashboard initialization starts its lightweight prioritized prefetch', () => {
-  const init = bodyBetween('async function initAppData()', 'async function refreshDataInBackground()');
+test('dashboard initialization starts lightweight version polling', () => {
+  const init = bodyBetween('async function initAppData()', 'function getLastSyncTs()');
   const landing = init.slice(0, init.indexOf('await hydrateModuleCachesFromDb()'));
-  assert.match(landing, /void startInitialPrefetch\(\)/);
+  assert.match(landing, /startInventoryVersionWatcher\(\)/);
   assert.match(landing, /void loadInventorySyncStatus\(\)/);
   assert.doesNotMatch(landing, /hydrateAllDataOnInit|preloadData|mode=['"]full|BARCODE/);
 

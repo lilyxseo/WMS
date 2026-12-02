@@ -47,9 +47,7 @@ const SIDEBAR_MENU_STATE_KEY="inventory_sidebar_menu_state";
 const MODULE_CACHE_KEYS={inventory:"inventoryCache",movement:"movementCache",barangMasuk:"barangMasukCache",barangKeluar:"barangKeluarCache",kartuStock:"kartuStockCache",rpl:"rplCache",bulky:"bulkyCache",balikanStore:"balikanStoreCache",cycleCount:"cycleCountCache",activityLog:"activityLogCache"};
 const ABC_ANALYSIS_CACHE_KEY="ABC_ANALYSIS_CACHE";
 const CACHE_VERSION="2";
-const AUTO_SYNC_INTERVAL_MS=5*60*1000;
-const AUTO_SYNC_CHECK_INTERVAL_MS=30*1000;
-const INVENTORY_VERSION_CHECK_INTERVAL_MS=10*1000;
+const INVENTORY_VERSION_CHECK_INTERVAL_MS=60*1000;
 const IDB_NAME="inventory_cache_db";
 const IDB_VERSION=1;
 const IDB_STORE="sheets";
@@ -421,7 +419,6 @@ if(HAS_INDEXED_DB)["barangMasukCache","barangKeluarCache","inventoryCache","move
 
 let preloadPromise=null;
 let isInitialDataLoaded=false;
-let hasPreloadStarted=false;
 let isPreloadStarted=false;
 let isPreloadFinished=false;
 let isUserLoggedIn=false;
@@ -445,60 +442,11 @@ const LOADED_DETAIL_PAGES=new Set();
 let hasRenderedInitial=false;
 let lastRenderedData="";
 const CACHE_FRESH_TTL_MS=3*60*1000;
-const STARTUP_PREFETCH={controller:null,generation:0,promise:null,startedAt:0,warningSummary:null};
-const startupMark=typeof performance!=="undefined"?performance.now():Date.now();
-function startupDebug(label,started=startupMark){if(runtimeConfig.environment!=="production")console.info(`[StartupPrefetch] ${label}=${Math.round(performance.now()-started)}ms`);}
 function preparePublicShell(){
 // Deliberately metadata/assets only: no inventory endpoint is touched pre-auth.
 document.documentElement.dataset.cacheVersion=CACHE_VERSION;
 if('requestIdleCallback' in window)window.requestIdleCallback(()=>void import('./router.js'),{timeout:1500});
 }
-function isConstrainedConnection(){const connection=navigator.connection;return navigator.onLine===false||connection?.saveData===true||['slow-2g','2g'].includes(connection?.effectiveType);}
-function waitUntilVisible(signal){if(!document.hidden)return Promise.resolve();return new Promise((resolve,reject)=>{const done=()=>{if(!document.hidden){cleanup();resolve();}},abort=()=>{cleanup();reject(new DOMException('Aborted','AbortError'));},cleanup=()=>{document.removeEventListener('visibilitychange',done);signal?.removeEventListener('abort',abort);};document.addEventListener('visibilitychange',done);signal?.addEventListener('abort',abort,{once:true});});}
-function cancelStartupPrefetch(){STARTUP_PREFETCH.generation++;STARTUP_PREFETCH.controller?.abort();STARTUP_PREFETCH.controller=null;STARTUP_PREFETCH.promise=null;}
-async function runPrefetchQueue(tasks,{concurrency=2,signal,generation}={}){let cursor=0;const worker=async()=>{while(cursor<tasks.length){if(signal.aborted||generation!==STARTUP_PREFETCH.generation)return;const task=tasks[cursor++];if(task.lowPriority)await waitUntilVisible(signal);if(signal.aborted)return;const started=performance.now();try{await task.run(signal);startupDebug(task.label,started);}catch(err){if(err?.name!=='AbortError')console.debug(`[StartupPrefetch] ${task.label} skipped`,err?.message||err);}}};await Promise.all(Array.from({length:Math.min(concurrency,tasks.length)},worker));}
-
-async function prefetchTransactionFirstPage(mode,signal){
-const source=transactionSource(mode),st=TABLE_STATE[mode],page=1,limit=25,query='',filters={},sort='latest';
-const key=transactionPageKey({source,page,limit,query,filters,sort});
-const params=new URLSearchParams({page:'1',limit:'25',sort,includeSummary:'1'});
-const endpoint=mode==='in'?'/api/barang-masuk':'/api/barang-keluar';
-const {res,data}=await fetchJsonSafe(`${endpoint}?${params}`,{signal});
-if(!res.ok||!data?.success)throw new Error(data?.message||`HTTP ${res.status}`);
-const sourceVersion=INVENTORY_VERSION_STATE.versions?.[mode==='in'?'barangMasukVersion':'barangKeluarVersion'];
-const summaryKey=transactionSummaryKey({source,query,filters});
-if(data.summary)TRANSACTION_PAGE_CACHE.setSummary(summaryKey,data.summary);
-TRANSACTION_PAGE_CACHE.set(source,key,{rows:normalizeBackendRows(data),total:Number(data.total)||0,summary:data.summary||null,readOrder:data.readOrder,sourceVersion,fetchedAt:Date.now()});
-// Page two is deliberately deferred to the low-priority queue.
-return st;
-}
-async function prefetchTransactionSecondPage(mode,signal){const source=transactionSource(mode),limit=25,filters={},sort='latest',query='';const firstKey=transactionPageKey({source,page:1,limit,query,filters,sort}),first=TRANSACTION_PAGE_CACHE.get(source,firstKey);if(!first||Number(first.total)<=limit)return;const key=transactionPageKey({source,page:2,limit,query,filters,sort});if(TRANSACTION_PAGE_CACHE.get(source,key))return;const endpoint=mode==='in'?'/api/barang-masuk':'/api/barang-keluar',params=new URLSearchParams({page:'2',limit:String(limit),sort,includeSummary:'0'}),{res,data}=await fetchJsonSafe(`${endpoint}?${params}`,{signal});if(!res.ok||!data?.success)throw new Error(data?.message||`HTTP ${res.status}`);TRANSACTION_PAGE_CACHE.set(source,key,{rows:normalizeBackendRows(data),total:Number(data.total)||0,summary:first.summary,readOrder:data.readOrder,sourceVersion:first.sourceVersion,fetchedAt:Date.now()});}
-
-async function prefetchLocationFirstPage(signal){const params={page:'1',limit:'25',search:'',status:'all',type:'all',sort:'skuDesc'};const [summary,page]=await Promise.all([fetchLocationJson('/api/location-summary',signal),fetchLocationJson(`/api/locations?${new URLSearchParams(params)}`,signal)]);LOCATION_STATE.summary=summary;setLimitedCache(LOCATION_STATE.pageCache,locationCacheKey(params),{...page,sourceVersion:INVENTORY_VERSION_STATE.versions?.kartuStokVersion});}
-
-async function startInitialPrefetch(){
-if(!isAuthStateReady||!user)return null;
-if(location.pathname==='/file-manager')return null;
-const authHeaders=await getAuthHeaders().catch(() => ({}));
-if(!authHeaders.Authorization)return null;
-if(STARTUP_PREFETCH.promise)return STARTUP_PREFETCH.promise;
-cancelStartupPrefetch();const controller=new AbortController(),generation=STARTUP_PREFETCH.generation;STARTUP_PREFETCH.controller=controller;STARTUP_PREFETCH.startedAt=performance.now();startupDebug('authReadyMs');
-STARTUP_PREFETCH.promise=(async()=>{
-await checkInventoryVersionDuringWorkHours()?.catch(()=>null);
-// Dashboard owns its requests. Startup prefetch must not race the route loader.
-const priority1=[{label:'barangMasukMs',run:s=>prefetchTransactionFirstPage('in',s)},{label:'barangKeluarMs',run:s=>prefetchTransactionFirstPage('out',s)}];
-await runPrefetchQueue(priority1,{concurrency:1,signal:controller.signal,generation});
-if(!isConstrainedConnection())await runPrefetchQueue([{label:'locationsMs',lowPriority:true,run:s=>prefetchLocationFirstPage(s)},{label:'warningMs',lowPriority:true,run:async s=>{const {res,data}=await fetchJsonSafe('/api/inventory-warning-summary',{signal:s});if(!res.ok||!data?.success)throw new Error(data?.message||`HTTP ${res.status}`);STARTUP_PREFETCH.warningSummary={...data,sourceVersion:{...INVENTORY_VERSION_STATE.versions},fetchedAt:Date.now()};window.__inventoryWarningSummary=STARTUP_PREFETCH.warningSummary;}}],{concurrency:1,signal:controller.signal,generation});
-if(!isConstrainedConnection())await runPrefetchQueue([{label:'barangMasukPage2Ms',lowPriority:true,run:s=>prefetchTransactionSecondPage('in',s)},{label:'barangKeluarPage2Ms',lowPriority:true,run:s=>prefetchTransactionSecondPage('out',s)}],{concurrency:1,signal:controller.signal,generation});
-startupDebug('totalPrefetchMs',STARTUP_PREFETCH.startedAt);
-})().finally(()=>{if(generation===STARTUP_PREFETCH.generation)STARTUP_PREFETCH.promise=null;});
-return STARTUP_PREFETCH.promise;
-}
-
-async function startBackgroundPreload(){
-return startInitialPrefetch();
-}
-
 async function hydrateAllDataOnInit({force=false,useCacheFirst=!force}={}){
 if(!isAuthStateReady||!user)return null;
 const authHeaders=await getAuthHeaders().catch(()=>({}));
@@ -704,8 +652,6 @@ renderAuthState();
 }
 isUserLoggedIn=!!user;
 if(!user){bindLoginView(callbackMessage);if(window.lucide)lucide.createIcons();return;}
-// A restored session is the security boundary; do not wait for route navigation.
-void startInitialPrefetch();
 const profile=devProfile||googleProfile||await fetchUserProfile(user.id);
 console.log("Profile public.users:",profile);
 if(!profile){
@@ -743,7 +689,7 @@ warningEvidenceController?.dispose();warningEvidenceController=null;skuCatalogPh
 fileManagerController?.dispose();fileManagerController=null;document.getElementById("fileManagerRoot")?.replaceChildren();
 archiveManagerController?.dispose();archiveManagerController=null;archiveSourcesPromise=null;archiveSourcesLoaded=false;archiveSourcesError='';++ARCHIVE_STATE.requestId;ARCHIVE_STATE.loadingList=false;ARCHIVE_STATE.loadingData=false;ARCHIVE_SOURCES.splice(0,ARCHIVE_SOURCES.length,...BUILTIN_ARCHIVE_SOURCES.map(source=>({...source})));ARCHIVE_STATE.selectedSpreadsheetKey='';ARCHIVE_STATE.selectedSheet='';ARCHIVE_STATE.cache={};ARCHIVE_STATE.sheetList=[];
 document.getElementById('assetStoreEditor')?.remove();document.getElementById('profileForm')?.reset();
-cancelStartupPrefetch();
+
 INVENTORY_VERSION_STATE.controller?.abort();
 ++INVENTORY_VERSION_STATE.generation;INVENTORY_VERSION_STATE.inFlight=null;
 SPREADSHEET_LIVE_STATE.page='';SPREADSHEET_LIVE_STATE.checkedAt=0;
@@ -753,7 +699,7 @@ TRANSACTION_PAGE_CACHE.clearSource('barang_keluar');
 TRANSACTION_PREFETCH_IN_FLIGHT.clear();
 TRANSACTION_PREFETCH_FAILED.clear();
 LOCATION_STATE.summary=null;LOCATION_STATE.rows=[];LOCATION_STATE.pageCache.clear();LOCATION_STATE.detailCache.clear();
-STARTUP_PREFETCH.warningSummary=null;window.__inventoryWarningSummary=null;
+window.__inventoryWarningSummary=null;
 Object.keys(MODULE_CACHE_MEMORY).forEach(key=>delete MODULE_CACHE_MEMORY[key]);
 Object.keys(DATA).forEach(key=>delete DATA[key]);
 if(window.APP_STATE){window.APP_STATE.inventory={};window.APP_STATE.barangMasuk=[];window.APP_STATE.barangKeluar=[];window.APP_STATE.movement=[];}
@@ -772,7 +718,6 @@ isUserLoggedIn=false;
 isAuthStateReady=false;
 hasInitializedDataFlow=false;
 preloadPromise=null;
-hasPreloadStarted=false;
 isPreloadStarted=false;
 isPreloadFinished=false;
 window.mainDataPromise=null;
@@ -807,7 +752,7 @@ signupAccessForm?.addEventListener("submit",(e)=>{e.preventDefault();if(signupAc
 signupAccessModal?.querySelectorAll("[data-signup-access-close]").forEach(el=>el.addEventListener("click",closeSignupAccessModal));
 document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&!signupAccessModal?.hidden)closeSignupAccessModal();});
 loginLink?.addEventListener("click",(e)=>{e.preventDefault();signupAccessGranted=false;showAuthMode("login");});
-form.addEventListener("submit",async (e)=>{e.preventDefault();showError("");setLoading(true);const requestGeneration=++authRequestGeneration;try{const loginInput=emailEl.value.trim();const {data,error}=await loginWithEmailPassword(loginInput,passwordEl.value);if(error)throw error;if(requestGeneration!==authRequestGeneration)return;if(data?.mode==="dev"){user={id:"developer"};devProfile=data.user;}else{const {data:sessionData,error:sessionError}=await supabase.auth.getSession();if(sessionError)throw sessionError;if(!sessionData?.session?.access_token)throw new Error("Sesi login tidak memiliki access token.");const {data:userData,error:userErr}=await supabase.auth.getUser();if(userErr)throw userErr;user=userData?.user||null;devProfile=null;}authChecking=false;isAuthStateReady=true;isUserLoggedIn=!!user;hasInitializedDataFlow=false;DASHBOARD_SUMMARY=null;isSummaryOnlyLoaded=false;window.__inventorySyncStatus=null;inventorySyncStatusState="idle";renderAuthState();if(user){void startInitialPrefetch();const profile=devProfile||await fetchUserProfile(user.id);renderSidebarProfile(profile,user);const loginUserSnapshot=toUserSnapshot(profile,user);setCurrentUser({...getCurrentUser(),...loginUserSnapshot,isDeveloper:data?.mode==="dev"||profile?.isDeveloper===true});clientEvents.login(false);if(!appInitialized){bindNav();bindEvents();bindLogoutButtons();setupSidebar();syncDeveloperMenuVisibility();renderFilters();applyRoleBasedUi();setMainContentLoading(true);document.getElementById("sheetInfo").textContent=SHEETS.join(", ");document.getElementById("spreadsheetInfo").textContent=SPREADSHEET_ID;renderRecentHistory();renderQuickResultCard(null,"","hint");renderState("results",`Ketik minimal ${SEARCH_STATE.minChars} huruf untuk mencari.`);routeFromPath(location.pathname);window.addEventListener("popstate",()=>routeFromPath(location.pathname));appInitialized=true;}else{syncDeveloperMenuVisibility();setMainContentLoading(true);}void initAppData();applyRoleBasedUi();}}catch(err){logLogin({module:"Auth",page:"/login",failed:true,username:emailEl.value.trim(),result:"FAILED",details:{username:emailEl.value.trim(),reason:"INVALID_CREDENTIALS"}});showError(err?.message||"Login gagal. Coba lagi.");}finally{setLoading(false);}});
+form.addEventListener("submit",async (e)=>{e.preventDefault();showError("");setLoading(true);const requestGeneration=++authRequestGeneration;try{const loginInput=emailEl.value.trim();const {data,error}=await loginWithEmailPassword(loginInput,passwordEl.value);if(error)throw error;if(requestGeneration!==authRequestGeneration)return;if(data?.mode==="dev"){user={id:"developer"};devProfile=data.user;}else{const {data:sessionData,error:sessionError}=await supabase.auth.getSession();if(sessionError)throw sessionError;if(!sessionData?.session?.access_token)throw new Error("Sesi login tidak memiliki access token.");const {data:userData,error:userErr}=await supabase.auth.getUser();if(userErr)throw userErr;user=userData?.user||null;devProfile=null;}authChecking=false;isAuthStateReady=true;isUserLoggedIn=!!user;hasInitializedDataFlow=false;DASHBOARD_SUMMARY=null;isSummaryOnlyLoaded=false;window.__inventorySyncStatus=null;inventorySyncStatusState="idle";renderAuthState();if(user){const profile=devProfile||await fetchUserProfile(user.id);renderSidebarProfile(profile,user);const loginUserSnapshot=toUserSnapshot(profile,user);setCurrentUser({...getCurrentUser(),...loginUserSnapshot,isDeveloper:data?.mode==="dev"||profile?.isDeveloper===true});clientEvents.login(false);if(!appInitialized){bindNav();bindEvents();bindLogoutButtons();setupSidebar();syncDeveloperMenuVisibility();renderFilters();applyRoleBasedUi();setMainContentLoading(true);document.getElementById("sheetInfo").textContent=SHEETS.join(", ");document.getElementById("spreadsheetInfo").textContent=SPREADSHEET_ID;renderRecentHistory();renderQuickResultCard(null,"","hint");renderState("results",`Ketik minimal ${SEARCH_STATE.minChars} huruf untuk mencari.`);routeFromPath(location.pathname);window.addEventListener("popstate",()=>routeFromPath(location.pathname));appInitialized=true;}else{syncDeveloperMenuVisibility();setMainContentLoading(true);}void initAppData();applyRoleBasedUi();}}catch(err){logLogin({module:"Auth",page:"/login",failed:true,username:emailEl.value.trim(),result:"FAILED",details:{username:emailEl.value.trim(),reason:"INVALID_CREDENTIALS"}});showError(err?.message||"Login gagal. Coba lagi.");}finally{setLoading(false);}});
 signupForm?.addEventListener("submit",async(e)=>{e.preventDefault();showSignupError("");if(!signupAccessGranted){showAuthMode("login");openSignupAccessModal();return;}const fullNameInput=document.getElementById("signupFullName"),usernameInput=document.getElementById("signupUsername"),emailInput=document.getElementById("signupEmail"),passwordInput=document.getElementById("signupPassword"),confirmPasswordInput=document.getElementById("signupConfirmPassword");const fullName=fullNameInput?.value?.trim()||"";const username=usernameInput?.value?.trim()||"";const email=emailInput?.value?.trim().toLowerCase()||"";const password=passwordInput?.value||"";const confirmPassword=confirmPasswordInput?.value||"";if(!fullName||!username||!email||!password||!confirmPassword)return showSignupError("Semua field wajib diisi.");if(username.includes(" "))return showSignupError("Username tidak boleh mengandung spasi.");if(!emailRegex.test(email))return showSignupError("Format email tidak valid.");if(password!==confirmPassword)return showSignupError("Confirm password harus sama.");setSignupLoading(true);try{await ensureSignupIdentityAvailable(email,username);const {data:authData,error:signupErr}=await supabase.auth.signUp({email,password});console.log("auth signup result",authData,signupErr);if(signupErr)throw signupErr;const authUserId=authData?.user?.id;if(!authUserId)throw new Error("Gagal mendapatkan ID user.");console.log("user id",authUserId);const profilePayload={id:authUserId,email,username,full_name:fullName,role:"Warga KST"};console.log("payload public.users",profilePayload);const {error:profileErr}=await supabase.from("users").upsert(profilePayload,{onConflict:"id"});if(profileErr){console.log("error save profile",profileErr);const profileMsg=String(profileErr?.message||"").toLowerCase();if(profileErr?.code==="42501"||profileMsg.includes("row-level security")||profileMsg.includes("rls"))return showSignupError("Akun berhasil dibuat, tapi profile gagal disimpan.");throw profileErr;}await logActivity({user_id:authUserId,user_name:fullName||username||email,role:"Warga KST",action:"REGISTER_SUCCESS",module:"Auth",detail:`User baru terdaftar: ${username||email}`,reference:authUserId,status:"SUCCESS",metadata:{email,username}});signupForm.reset();signupAccessGranted=false;showAuthMode("login");showError("Registrasi berhasil. Silakan login.");}catch(err){showSignupError(mapSignupError(err));}finally{setSignupLoading(false);}});
 googleLoginBtn?.addEventListener("click",async()=>{
  showError("");
@@ -918,7 +863,7 @@ if(getActivePage()===page)rerenderCurrentPage({force:true});
 renderPageDataStatus(page);
 });return state.promise;
 }
-function showPage(page){syncBalikanShortcutListeners(page==="balikan-store");if(page!=='riwayat-gudang'){inventoryHistoryController?.dispose();inventoryHistoryController=null;}if(page!=='orderan-gt'&&page!=='detail'){gtOrdersController?.dispose();gtOrdersController=null;}if(page!=='advance-search'){advanceSearchController?.dispose();advanceSearchController=null;}if(page==='file-manager')cancelStartupPrefetch();if(page!=='anomaly'){warningEvidenceController?.dispose();warningEvidenceController=null;}if(page!=='detail'){skuCatalogPhotoController?.dispose();skuCatalogPhotoController=null;}if(page==='balikan-store')setupBalikanEntry();if(page!=="search")closeScannerModal();
+function showPage(page){syncBalikanShortcutListeners(page==="balikan-store");if(page!=='riwayat-gudang'){inventoryHistoryController?.dispose();inventoryHistoryController=null;}if(page!=='orderan-gt'&&page!=='detail'){gtOrdersController?.dispose();gtOrdersController=null;}if(page!=='advance-search'){advanceSearchController?.dispose();advanceSearchController=null;}if(page==='file-manager')if(page!=='anomaly'){warningEvidenceController?.dispose();warningEvidenceController=null;}if(page!=='detail'){skuCatalogPhotoController?.dispose();skuCatalogPhotoController=null;}if(page==='balikan-store')setupBalikanEntry();if(page!=="search")closeScannerModal();
 document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));document.getElementById(`page-${page}`)?.classList.remove("hidden");
 document.querySelectorAll(".side-link[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===page||(page==="barang-reject"&&b.dataset.page===getBarangRejectNavPage())));
 syncActiveSidebarParent(page);invalidateInactiveTransactionRequests(page);setMainContentLoading(false);
@@ -1530,11 +1475,7 @@ console.log("INIT APP START");
 console.log("CURRENT ROUTE", location.pathname);
 window.APP_STATE=window.APP_STATE||{};
 
-// Auth is fully established before these protected, summary-only startup reads.
-// Keep their failures independent so neither is silently rendered as empty data.
-// The prioritized coordinator already owns dashboard warming. Keep sync status
-// independent and non-blocking so startup never duplicates protected requests.
-void startInitialPrefetch();
+// Keep sync status independent of the active route request.
 void loadInventorySyncStatus().catch(error=>console.error("Inventory sync status failed",error));
 const summaryFailure=null;
 
@@ -1605,13 +1546,6 @@ isInitialDataLoaded=true;
 hideInitialLoader();
 setMainContentLoading(false);
 console.log("RENDER FROM CACHE");
-if(!hasPreloadStarted&&!isCacheFresh()){
-queueMicrotask(()=>{
-startBackgroundPreload().catch(err=>console.warn("Background preload gagal",err));
-refreshDataInBackground();
-});
-}
-startAutoSync();
 return;
 }
 
@@ -1623,8 +1557,6 @@ isInitialDataLoaded=true;
 hideInitialLoader();
 setMainContentLoading(false);
 rerenderCurrentPage();
-startAutoSync();
-if(!hasPreloadStarted&&!isCacheFresh())queueMicrotask(()=>startBackgroundPreload().catch(err=>console.warn("Background preload gagal",err)));
 return;
 }
 
@@ -1638,7 +1570,6 @@ isInitialDataLoaded=true;
 hideInitialLoader();
 setMainContentLoading(false);
 rerenderCurrentPage({fromCache:true});
-startAutoSync();
 return;
 }
 }catch(err){
@@ -1655,7 +1586,6 @@ isInitialDataLoaded=true;
 hideInitialLoader();
 setMainContentLoading(false);
 rerenderCurrentPage({fromCache:true});
-startAutoSync();
 if(window.mainDataPromise&&!isCacheFresh()){
 window.mainDataPromise.then(async (preloadedData)=>{
 if(!hasValidData(preloadedData))return;
@@ -1681,8 +1611,6 @@ isInitialDataLoaded=true;
 hideInitialLoader();
 setMainContentLoading(false);
 rerenderCurrentPage();
-startAutoSync();
-if(!hasPreloadStarted&&!isCacheFresh())queueMicrotask(()=>startBackgroundPreload().catch(err=>console.warn("Background preload gagal",err)));
 return;
 }
 }catch(err){
@@ -1699,73 +1627,12 @@ console.warn("Fallback fetch gagal", err);
 if(!window.__isDataReady){
 setStatus("error","Data belum siap dimuat");
 }
-startAutoSync();
-}
-async function refreshDataInBackground(){
-if(!isInitialDataLoaded)return;
-if(REFRESH_STATE.isRefreshing)return;
-if(isPreloadStarted&&!isPreloadFinished)return;
-if(isCacheFresh())return;
-console.log("BACKGROUND REFRESH START");
-setRefreshIndicator(true,"Refreshing...");
-try{
-const [barangMasuk,barangKeluar]=await Promise.allSettled([
-loadBarangMasuk({mode:"full"}),
-loadBarangKeluar({mode:"full"})
-]);
-const inventoryRes=await Promise.allSettled(INVENTORY_PRELOAD_SHEETS.map(sheet=>fetchSheet(sheet).then(raw=>routeFetchedSourceRows(sheet,raw,{chunked:true}))));
-if(barangMasuk.status==="fulfilled"&&Array.isArray(barangMasuk.value)&&barangMasuk.value.length){
-window.APP_STATE=window.APP_STATE||{};
-window.APP_STATE.barangMasuk=barangMasuk.value;
-setCacheSafe(MODULE_CACHE_KEYS.barangMasuk,barangMasuk.value);
-}
-if(barangKeluar.status==="fulfilled"&&Array.isArray(barangKeluar.value)&&barangKeluar.value.length){
-window.APP_STATE=window.APP_STATE||{};
-window.APP_STATE.barangKeluar=barangKeluar.value;
-setCacheSafe(MODULE_CACHE_KEYS.barangKeluar,barangKeluar.value);
-}
-let inventoryChanged=false;
-for(let i=0;i<INVENTORY_PRELOAD_SHEETS.length;i++){
-if(inventoryRes[i]?.status!=="fulfilled")continue;
-const sheet=INVENTORY_PRELOAD_SHEETS[i];
-const nextRows=Array.isArray(inventoryRes[i].value)?inventoryRes[i].value:[];
-const prevRows=Array.isArray(DATA[sheet])?DATA[sheet]:[];
-if(sheetChecksum(prevRows)!==sheetChecksum(nextRows)){
-DATA[sheet]=nextRows;
-inventoryChanged=true;
-}
-}
-const prevMasuk=Array.isArray(DATA["Barang Masuk"])?DATA["Barang Masuk"]:[];
-const prevKeluar=Array.isArray(DATA["Barang Keluar"])?DATA["Barang Keluar"]:[];
-const nextMasuk=Array.isArray(window.APP_STATE?.barangMasuk)?window.APP_STATE.barangMasuk:[];
-const nextKeluar=Array.isArray(window.APP_STATE?.barangKeluar)?window.APP_STATE.barangKeluar:[];
-const changed=prevMasuk.length!==nextMasuk.length||prevKeluar.length!==nextKeluar.length;
-if(changed){
-DATA["Barang Masuk"]=nextMasuk;
-console.log("MANUAL REFRESH APPLY BARANG MASUK",{rows:nextMasuk.length});
-DATA["Barang Keluar"]=nextKeluar;
-console.log("MANUAL REFRESH APPLY BARANG KELUAR",{rows:nextKeluar.length});
-rerenderCurrentPage();
-updateRefreshMeta({changed:true,module:"movement"});
-}
-if(inventoryChanged||changed)await saveCache(DATA);
-}catch(err){
-console.error("Background refresh error",err);
-}finally{setRefreshIndicator(false);}
 }
 function getLastSyncTs(){return Number(localStorage.getItem(CACHE_KEYS.lastSync)||0);}
-function shouldAutoSyncNow(){const ts=getLastSyncTs();return !ts||Date.now()-ts>=AUTO_SYNC_INTERVAL_MS;}
 function isInventoryAutoRefreshTime(now=Date.now()){
 const hour=new Date(now+7*60*60*1000).getUTCHours();
 return hour>=7&&hour<18;
 }
-function maybeAutoSync(){if(!isInventoryAutoRefreshTime()||REFRESH_STATE.isRefreshing||isSyncing)return;if(shouldAutoSyncNow())syncData({force:true,silent:true});}
-function startAutoSync(){
-maybeAutoSync();
-setInterval(maybeAutoSync,AUTO_SYNC_CHECK_INTERVAL_MS);
-startInventoryVersionWatcher();
-}
-
 const INVENTORY_VERSION_STATE={lastInteractionAt:0,versions:null,inFlight:null,controller:null,generation:0,timer:null,lastCheckAt:0,pendingSources:new Set()};
 function comparableInventoryVersions(payload){return Object.fromEntries(Object.entries(payload||{}).filter(([key])=>key.endsWith('Version')));}
 function changedInventorySources(previous,next){return Object.keys(next).filter(key=>previous?.[key]!==next[key]);}
@@ -1794,7 +1661,7 @@ async function checkInventoryVersion(){
 if(!user||document.hidden||navigator.onLine===false)return;
 if(INVENTORY_VERSION_STATE.inFlight)return INVENTORY_VERSION_STATE.inFlight;
 const controller=new AbortController();INVENTORY_VERSION_STATE.controller=controller;const generation=++INVENTORY_VERSION_STATE.generation;
-INVENTORY_VERSION_STATE.inFlight=(async()=>{try{const {res,data}=await fetchJsonSafe('/api/inventory-version',{signal:controller.signal});if(!res.ok||data?.success===false)throw new Error(data?.message||'Gagal memeriksa versi inventory');if(generation!==INVENTORY_VERSION_STATE.generation)return;const next=comparableInventoryVersions(data),previous=INVENTORY_VERSION_STATE.versions;INVENTORY_VERSION_STATE.versions=next;INVENTORY_VERSION_STATE.lastCheckAt=Date.now();if(data.syncStatus?.last_success_at&&Number.isFinite(Date.parse(data.syncStatus.last_success_at))){window.__inventorySyncStatus=data.syncStatus;inventorySyncStatusState='loaded';renderInventorySyncStatus();}if(previous){const changed=changedInventorySources(previous,next);if(changed.some(key=>key!=='warningVersion')){DASHBOARD_SUMMARY=null;DASHBOARD_MONTHLY_INSIGHT=null;SEARCH_STATE.completedQuery=null;if(typeof searchResponseCache!=='undefined')searchResponseCache.clear();try{localStorage.removeItem(STOK_MINUS_CACHE_KEY);localStorage.removeItem(ABC_ANALYSIS_CACHE_KEY);}catch{}detailHydrationNeedsRefresh=true;STOCK_AGING_STATE.loaded=false;for(const page of ['abc-analisis','stok-minus','movement','cycle-count'])LOADED_DETAIL_PAGES.delete(page);}if(changed.includes('barangMasukVersion'))TRANSACTION_PAGE_CACHE.markSourceStale('barang_masuk');if(changed.includes('barangKeluarVersion'))TRANSACTION_PAGE_CACHE.markSourceStale('barang_keluar');if(changed.some(key=>['kartuStokVersion','rplVersion','bulkyVersion'].includes(key))){LOCATION_STATE.summary=null;LOCATION_STATE.pageCache.clear();LOCATION_STATE.detailCache.clear();STARTUP_PREFETCH.warningSummary=null;}changed.forEach(key=>INVENTORY_VERSION_STATE.pendingSources.add(key));}if(INVENTORY_VERSION_STATE.pendingSources.size&&!inventoryAutoRefreshBlocked()){const pending=[...INVENTORY_VERSION_STATE.pendingSources];const applied=await refreshVisibleInventoryPage(pending,generation);if(applied!==false&&generation===INVENTORY_VERSION_STATE.generation)pending.forEach(key=>INVENTORY_VERSION_STATE.pendingSources.delete(key));}}catch(err){if(err?.name!=='AbortError')console.warn('[InventoryVersion]',err?.message||err);}finally{if(generation===INVENTORY_VERSION_STATE.generation){INVENTORY_VERSION_STATE.inFlight=null;INVENTORY_VERSION_STATE.controller=null;}}})();
+INVENTORY_VERSION_STATE.inFlight=(async()=>{try{const {res,data}=await fetchJsonSafe('/api/inventory-version',{signal:controller.signal});if(!res.ok||data?.success===false)throw new Error(data?.message||'Gagal memeriksa versi inventory');if(generation!==INVENTORY_VERSION_STATE.generation)return;const next=comparableInventoryVersions(data),previous=INVENTORY_VERSION_STATE.versions;INVENTORY_VERSION_STATE.versions=next;INVENTORY_VERSION_STATE.lastCheckAt=Date.now();if(data.syncStatus?.last_success_at&&Number.isFinite(Date.parse(data.syncStatus.last_success_at))){window.__inventorySyncStatus=data.syncStatus;inventorySyncStatusState='loaded';renderInventorySyncStatus();}if(previous){const changed=changedInventorySources(previous,next);if(changed.some(key=>key!=='warningVersion')){DASHBOARD_SUMMARY=null;DASHBOARD_MONTHLY_INSIGHT=null;SEARCH_STATE.completedQuery=null;if(typeof searchResponseCache!=='undefined')searchResponseCache.clear();try{localStorage.removeItem(STOK_MINUS_CACHE_KEY);localStorage.removeItem(ABC_ANALYSIS_CACHE_KEY);}catch{}detailHydrationNeedsRefresh=true;STOCK_AGING_STATE.loaded=false;for(const page of ['abc-analisis','stok-minus','movement','cycle-count'])LOADED_DETAIL_PAGES.delete(page);}if(changed.includes('barangMasukVersion'))TRANSACTION_PAGE_CACHE.markSourceStale('barang_masuk');if(changed.includes('barangKeluarVersion'))TRANSACTION_PAGE_CACHE.markSourceStale('barang_keluar');if(changed.some(key=>['kartuStokVersion','rplVersion','bulkyVersion'].includes(key))){LOCATION_STATE.summary=null;LOCATION_STATE.pageCache.clear();LOCATION_STATE.detailCache.clear();}changed.forEach(key=>INVENTORY_VERSION_STATE.pendingSources.add(key));}if(INVENTORY_VERSION_STATE.pendingSources.size&&!inventoryAutoRefreshBlocked()){const pending=[...INVENTORY_VERSION_STATE.pendingSources];const applied=await refreshVisibleInventoryPage(pending,generation);if(applied!==false&&generation===INVENTORY_VERSION_STATE.generation)pending.forEach(key=>INVENTORY_VERSION_STATE.pendingSources.delete(key));}}catch(err){if(err?.name!=='AbortError')console.warn('[InventoryVersion]',err?.message||err);}finally{if(generation===INVENTORY_VERSION_STATE.generation){INVENTORY_VERSION_STATE.inFlight=null;INVENTORY_VERSION_STATE.controller=null;}}})();
 return INVENTORY_VERSION_STATE.inFlight;
 }
 const SPREADSHEET_LIVE_STATE={page:'',checkedAt:0,inFlight:false};
@@ -2728,7 +2595,7 @@ window.SOFT_REFRESH_ROUTES=SOFT_REFRESH_ROUTES;
 function invalidateInventoryDerivedCaches(){
 DASHBOARD_SUMMARY=null;DASHBOARD_RECENT={barangMasuk:[],barangKeluar:[]};DASHBOARD_MONTHLY_INSIGHT=null;
 TRANSACTION_PAGE_CACHE.clearSource('barang_masuk');TRANSACTION_PAGE_CACHE.clearSource('barang_keluar');TRANSACTION_PREFETCH_FAILED.clear();
-LOCATION_STATE.summary=null;LOCATION_STATE.pageCache.clear();LOCATION_STATE.detailCache.clear();STARTUP_PREFETCH.warningSummary=null;
+LOCATION_STATE.summary=null;LOCATION_STATE.pageCache.clear();LOCATION_STATE.detailCache.clear();
 MOVEMENT_STATE.suggestionCache={key:'',rows:[],count:0};MOVEMENT_HISTORY_REMOTE.loaded=false;
 for(const key of Object.values(MODULE_CACHE_KEYS))delete MODULE_CACHE_MEMORY[key];
 localStorage.removeItem(STOK_MINUS_CACHE_KEY);localStorage.removeItem(BARANG_REJECT_CACHE_KEY);

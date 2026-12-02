@@ -33,11 +33,11 @@ with 18:00 excluded. Manual refresh and post-save refresh are available at any h
 
 | Job | Method and URL | Schedule (UTC) |
 | --- | --- | --- |
-| `inventory-kartu-stok` | `POST https://<domain>/api/sync/inventory/kartu-stok` | `* 0-10 * * *` |
-| `inventory-barang-masuk` | `POST https://<domain>/api/sync/inventory/barang-masuk` | `* 0-10 * * *` |
-| `inventory-barang-keluar` | `POST https://<domain>/api/sync/inventory/barang-keluar` | `* 0-10 * * *` |
-| `inventory-rpl` | `POST https://<domain>/api/sync/inventory/rpl` | `* 0-10 * * *` |
-| `inventory-bulky` | `POST https://<domain>/api/sync/inventory/bulky` | `* 0-10 * * *` |
+| `inventory-kartu-stok` | `POST https://<domain>/api/sync/inventory/kartu-stok` | `*/5 0-10 * * *` |
+| `inventory-barang-masuk` | `POST https://<domain>/api/sync/inventory/barang-masuk` | `*/5 0-10 * * *` |
+| `inventory-barang-keluar` | `POST https://<domain>/api/sync/inventory/barang-keluar` | `*/5 0-10 * * *` |
+| `inventory-rpl` | `POST https://<domain>/api/sync/inventory/rpl` | `*/5 0-10 * * *` |
+| `inventory-bulky` | `POST https://<domain>/api/sync/inventory/bulky` | `*/5 0-10 * * *` |
 
 NetSuite uses its own dispatch job with schedule `*/5 0-10 * * *` (UTC).
 

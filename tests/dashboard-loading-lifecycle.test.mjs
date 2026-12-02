@@ -9,8 +9,8 @@ function between(start, end) {
 }
 
 test('dashboard route is the single owner of dashboard requests', () => {
-  const prefetch = between('async function startInitialPrefetch()', 'async function startBackgroundPreload()');
-  assert.doesNotMatch(prefetch, /loadDashboardSummary|loadDashboardPayload/);
+  const startup = between('async function initAppData()', 'function getLastSyncTs()');
+  assert.doesNotMatch(startup, /loadDashboardSummary|loadDashboardPayload/);
   const route = between('function showPage(page)', 'function pageTitleFromPath');
   assert.match(route, /page==='dashboard'.*loadDashboardPayload/);
 });
