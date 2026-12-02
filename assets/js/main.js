@@ -24,7 +24,7 @@ import { mountArchiveSourceManager } from './archive-source-manager.js?v=__APP_V
 import { BUILTIN_ARCHIVE_SOURCES, archiveDeveloperRole } from './archive-source-config.js?v=__APP_VERSION__';
 import { mountBalikanEntry } from './balikan-entry.js?v=__APP_VERSION__';
 import { mountTableFilters,filterMatches,sortFilterValues } from './table-filters.js?v=__APP_VERSION__';
-import { mountEditableTables } from './editable-table-grid.js?v=__APP_VERSION__';
+import { mountEditableTables } from './editable-table-grid.js?v=__APP_VERSION__&scroll=2';
 import { mountStockEntry } from './stock-entry.js?v=__APP_VERSION__';
 import { mountAccentColors } from './accent-colors.js?v=__APP_VERSION__';
 import { mountSettingsDatabase, databaseStatus } from './settings-database.js';

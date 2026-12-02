@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gridMove,gridBounds,gridSelectionSum,parseGridPaste,planGridPaste} from '../assets/js/editable-table-grid.js';
+import {gridMove,gridBounds,gridSelectionSum,revealGridCell,parseGridPaste,planGridPaste} from '../assets/js/editable-table-grid.js';
 const target=(value,editable=true)=>({value,editable});
 test('spreadsheet arrows skip protected cells and Ctrl arrows stop at data boundaries',()=>{
  const row=[target('SKU',false),target('A'),target('B'),target(''),target('D')];
@@ -46,4 +46,39 @@ test('read-only stock totals accept Indonesian grouping, decimal amounts, negati
  const bounds = {top:0,bottom:1,left:0,right:1};
  assert.equal(gridSelectionSum(matrix,bounds,['Stok Awal', 'Stok Akhir']),0);
  assert.equal(gridSelectionSum(matrix,{...bounds,right:0},['Stok Awal', 'Stok Akhir']),1000);
+});
+
+test('keyboard navigation clears both the sticky table header and the app header', () => {
+ const viewport = {scrollTop:100};
+ const document = {
+  scrollingElement:viewport,
+  defaultView:{getComputedStyle:element=>element.style||{}},
+ };
+ const scrollPort = {scrollTop:80,parentElement:viewport,style:{overflowY:'auto'}};
+ const tableHeader = {
+  ownerDocument:document,parentElement:scrollPort,style:{position:'sticky'},
+  getBoundingClientRect:()=>({top:20,bottom:50,height:30}),
+ };
+ const appHeader = {
+  ownerDocument:document,parentElement:viewport,style:{position:'sticky'},
+  getBoundingClientRect:()=>({top:0,bottom:62,height:62}),
+ };
+ const table = {tHead:{querySelector:()=>tableHeader,getBoundingClientRect:()=>({height:30})}};
+ let focused, scrolled;
+ const cell = {
+  ownerDocument:document,
+  focus:options=>{focused=options;},
+  scrollIntoView:options=>{scrolled=options;},
+  closest:selector=>selector==='table'?table:{querySelector:()=>appHeader},
+  getBoundingClientRect:()=>({top:28+80-scrollPort.scrollTop+100-viewport.scrollTop}),
+ };
+ revealGridCell(cell);
+ assert.deepEqual(focused,{preventScroll:true});
+ assert.deepEqual(scrolled,{block:'nearest',inline:'nearest'});
+ assert.equal(scrollPort.scrollTop,58);
+ assert.equal(viewport.scrollTop,88);
+ assert.equal(cell.getBoundingClientRect().top,62);
+ revealGridCell(cell);
+ assert.equal(scrollPort.scrollTop,58);
+ assert.equal(viewport.scrollTop,88);
 });
