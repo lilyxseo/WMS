@@ -1,6 +1,6 @@
 import {appendFile,readFile} from 'node:fs/promises';
 const project=process.env.SUPABASE_PROJECT_REF,token=process.env.SUPABASE_ACCESS_TOKEN;if(!project||!token)throw Error('Sync deployment configuration unavailable');
-async function sql(query){const response=await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({query}),signal:AbortSignal.timeout(60000)});if(!response.ok)throw Error(`Sync database operation failed (${response.status})`);return response.json();}
+async function sql(query, operation = "Read synchronization health"){const response=await fetch(`https://api.supabase.com/v1/projects/${project}/database/query`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({query}),signal:AbortSignal.timeout(60000)});if(!response.ok)throw Error(`${operation} failed (HTTP ${response.status})`);return response.json();}
 const migration=await readFile(new URL('../supabase/migrations/20261023010000_sync_pipeline.sql',import.meta.url),'utf8');
 const checks=`do $$declare lease uuid:=gen_random_uuid();proof jsonb;verified_at timestamptz;rejected boolean:=false;begin
  perform 1 from public.inventory_sync_status where source='kartu_stok' for update;
@@ -39,10 +39,10 @@ const checks=`do $$declare lease uuid:=gen_random_uuid();proof jsonb;verified_at
 end$$;`;
 if(process.argv.includes('--inspect'))await sql('begin;'+migration+checks+'rollback;');
 else if(process.argv.includes('--configure')){
- await sql('begin;'+migration+'commit;');
+ await sql('begin;'+migration+'commit;', 'Apply synchronization schema');
  // Supabase Cron runs in UTC. 00:00–10:59 UTC is 07:00–17:59 WIB.
- await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',active:=true);end loop;end$$`);
- await sql('begin;'+checks+'rollback;');
+ await sql(`do $$declare task record;begin for task in select jobid,command from cron.job where active and substring(command from '/api/sync/inventory/([a-z-]+)') in ('kartu-stok','barang-masuk','barang-keluar','rpl','bulky') loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',command:=public.inventory_sync_http_command(task.command),active:=true);end loop;for task in select jobid from cron.job where jobname='inventory-netsuite' loop perform cron.alter_job(task.jobid,schedule:='*/5 0-10 * * *',active:=true);end loop;end$$`, 'Configure inventory cron');
+ await sql('begin;'+checks+'rollback;', 'Verify synchronization behavior');
 }
 const state=await sql(`select jsonb_build_object(
  'jobs',(select jsonb_agg(jsonb_build_object('job',jobname,'schedule',schedule,'active',active,'source',substring(command from '/api/sync/inventory/([a-z-]+)'),'host',substring(command from 'https://([a-zA-Z0-9.-]+)'),'requestTimeoutMs',substring(command from 'timeout_milliseconds[[:space:]]*[:= >]+([0-9]+)'))) from cron.job where command like '%/api/sync/inventory/%' or jobname like 'inventory-%' or jobname in ('wms-warning-snapshot','wms-warning-notifications')),

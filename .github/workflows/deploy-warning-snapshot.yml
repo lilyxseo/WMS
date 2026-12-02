@@ -45,7 +45,16 @@ jobs:
         if: github.ref != 'refs/heads/main'
         run: echo 'Read-only detector inspection completed.'
       - if: github.ref == 'refs/heads/main'
-        run: node scripts/deploy-warning-snapshot.mjs --configure
+        run: |
+          node --input-type=module - --configure <<'JS'
+          try {
+            await import('./scripts/deploy-warning-snapshot.mjs');
+          } catch (error) {
+            const message = String(error.message).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+            console.error('::error::' + message);
+            process.exitCode = 1;
+          }
+          JS
       - uses: supabase/setup-cli@v1
         if: github.ref == 'refs/heads/main'
         with:

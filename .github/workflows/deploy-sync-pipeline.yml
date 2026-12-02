@@ -32,6 +32,15 @@ jobs:
         run: node scripts/deploy-sync-pipeline.mjs ${{ inputs.audit_only && '--audit' || '--inspect' }}
       - id: publish
         if: github.ref == 'refs/heads/main' && inputs.audit_only != true
-        run: node scripts/deploy-sync-pipeline.mjs --configure
+        run: |
+          node --input-type=module - --configure <<'JS'
+          try {
+            await import('./scripts/deploy-sync-pipeline.mjs');
+          } catch (error) {
+            const message = String(error.message).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+            console.error('::error::' + message);
+            process.exitCode = 1;
+          }
+          JS
       - name: 'Synchronization: ${{ steps.inspect.outputs.result }}${{ steps.publish.outputs.result }}'
         run: echo 'Read-only sync health checked.'
