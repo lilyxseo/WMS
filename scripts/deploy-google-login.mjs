@@ -52,7 +52,7 @@ const accountCounts = await manage('/database/query', 'POST', {query: `
            and lower(u.email) = lower(a.email)) as eligible_profiles
   from public.users u left join auth.users a on a.id = u.id
 `});
-console.log('WMS Google login eligibility counts', JSON.stringify(accountCounts));
+console.log('::notice title=Google login eligibility::' + JSON.stringify(accountCounts));
 try {
   const end = new Date();
   const start = new Date(end.getTime()-48*60*60*1000);
@@ -72,12 +72,12 @@ try {
     if (/unable to exchange external code|error exchanging.*token/i.test(message)) counts.tokenExchange++;
     if (/access_denied|oauth.*denied/i.test(message)) counts.oauthDenied++;
   }
-  console.log('Recent OAuth failure counts', JSON.stringify(counts));
+  console.log('::notice title=Recent OAuth failures::' + JSON.stringify(counts));
   if (process.env.GITHUB_STEP_SUMMARY) {
     const {appendFile} = await import('node:fs/promises');
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
       '## Google sign-in diagnostics\n\n' + JSON.stringify({eligibility:accountCounts, failures:counts}) + '\n');
   }
 } catch {
-  console.log('Recent Auth logs could not be inspected.');
+  console.log('::notice title=OAuth diagnostic availability::Recent Auth logs could not be inspected.');
 }
