@@ -55,11 +55,11 @@ const accountCounts = await manage('/database/query', 'POST', {query: `
 console.log('::notice title=Google login eligibility::' + JSON.stringify(accountCounts));
 try {
   const end = new Date();
-  const start = new Date(end.getTime()-48*60*60*1000);
+  const start = new Date(end.getTime()-12*60*60*1000);
   const params = new URLSearchParams({
     iso_timestamp_start:start.toISOString(),
     iso_timestamp_end:end.toISOString(),
-    sql:"select event_message from auth_logs order by timestamp desc limit 500",
+    sql:"select event_message, timestamp from auth_logs order by timestamp desc limit 500",
   });
   const logs = await manage(`/analytics/endpoints/logs.all?${params}`);
   if (!Array.isArray(logs.result)) throw new Error('No log results');
@@ -78,6 +78,7 @@ try {
     await appendFile(process.env.GITHUB_STEP_SUMMARY,
       '## Google sign-in diagnostics\n\n' + JSON.stringify({eligibility:accountCounts, failures:counts}) + '\n');
   }
-} catch {
-  console.log('::notice title=OAuth diagnostic availability::Recent Auth logs could not be inspected.');
+} catch (error) {
+  const http = /returned HTTP (\d{3})/.exec(error.message)?.[1];
+  console.log('::notice title=OAuth diagnostic availability::Recent Auth logs unavailable' + (http ? ' (HTTP ' + http + ')' : '') + '.');
 }
