@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm";
-import {readGoogleLoginCallback, startGoogleLogin} from "./google-login.js?v=__APP_VERSION__";
+import {readGoogleLoginCallback, startGoogleLogin} from "./google-login.js?v=__APP_VERSION__&errors=2";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
 async function loadPublicSupabaseConfig() {

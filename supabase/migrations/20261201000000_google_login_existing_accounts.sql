@@ -10,7 +10,7 @@ as $$
     when event #>> '{user,app_metadata,provider}' = 'google' then
       jsonb_build_object('error', jsonb_build_object(
         'http_code', 403,
-        'message', 'Gunakan akun Google dengan email yang sudah terdaftar di WMS.'
+        'message', 'Akun dengan Gmail tersebut belum terdaftar di WMS.'
       ))
     else '{}'::jsonb
   end;

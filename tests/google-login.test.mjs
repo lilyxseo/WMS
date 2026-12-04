@@ -35,5 +35,17 @@ test('callback handling preserves ordinary URLs and removes OAuth credentials an
   assert.deepEqual(readGoogleLoginCallback('https://gotoliving.app/?login=google&from=home#error=access_denied&error_description=private'), {
     error: 'access_denied', cleanUrl: '/?from=home',
   });
-  assert.match(googleLoginError('access_denied'), /akses WMS/);
+  assert.match(googleLoginError('access_denied'), /menolak login/);
+});
+
+test('OAuth callback distinguishes missing Gmail registration from provider and session errors',()=>{
+  for (const [parameters, expected] of [
+    ['error=access_denied&error_description=Akun+dengan+Gmail+tersebut+belum+terdaftar+di+WMS','wms_profile_missing'],
+    ['error=access_denied&error_description=The+user+denied+the+request','google_cancelled'],
+    ['error=access_denied&error_code=email_not_confirmed','google_account_unconfirmed'],
+    ['error=access_denied&error_code=flow_state_expired','google_session_expired'],
+  ]) {
+    assert.equal(readGoogleLoginCallback('https://gotoliving.app/?login=google#'+parameters).error,expected);
+  }
+  assert.match(googleLoginError('wms_profile_missing'),/belum terdaftar/);
 });

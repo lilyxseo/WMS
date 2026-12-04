@@ -42,3 +42,42 @@ if (!applied.external_google_enabled || !applied.hook_before_user_created_enable
   throw new Error('Supabase Google provider or callback configuration could not be verified.');
 }
 console.log('Supabase Google provider, existing-account hook, and production callbacks verified.');
+
+// Report counts only. Auth logs can include email addresses and provider details.
+const accountCounts = await manage('/database/query', 'POST', {query: `
+  select count(*) filter (where a.id is null) as profiles_without_auth,
+         count(*) filter (where a.id is not null and a.email_confirmed_at is null) as unconfirmed_emails,
+         count(*) filter (where a.id is not null and lower(u.email) is distinct from lower(a.email)) as mismatched_emails,
+         count(*) filter (where a.id is not null and a.email_confirmed_at is not null
+           and lower(u.email) = lower(a.email)) as eligible_profiles
+  from public.users u left join auth.users a on a.id = u.id
+`});
+console.log('WMS Google login eligibility counts', JSON.stringify(accountCounts));
+try {
+  const end = new Date();
+  const start = new Date(end.getTime()-48*60*60*1000);
+  const params = new URLSearchParams({
+    iso_timestamp_start:start.toISOString(),
+    iso_timestamp_end:end.toISOString(),
+    sql:"select event_message from auth_logs order by timestamp desc limit 500",
+  });
+  const logs = await manage(`/analytics/endpoints/logs.all?${params}`);
+  if (!Array.isArray(logs.result)) throw new Error('No log results');
+  const counts = {unregistered:0, invalidClient:0, redirectMismatch:0, unconfirmed:0, tokenExchange:0, oauthDenied:0};
+  for (const {event_message:message} of logs.result) {
+    if (/belum terdaftar|email yang sudah terdaftar/i.test(message)) counts.unregistered++;
+    if (/invalid.client|unauthorized.client/i.test(message)) counts.invalidClient++;
+    if (/redirect.uri.mismatch|redirect_uri is not allowed/i.test(message)) counts.redirectMismatch++;
+    if (/email not confirmed|unverified email/i.test(message)) counts.unconfirmed++;
+    if (/unable to exchange external code|error exchanging.*token/i.test(message)) counts.tokenExchange++;
+    if (/access_denied|oauth.*denied/i.test(message)) counts.oauthDenied++;
+  }
+  console.log('Recent OAuth failure counts', JSON.stringify(counts));
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const {appendFile} = await import('node:fs/promises');
+    await appendFile(process.env.GITHUB_STEP_SUMMARY,
+      '## Google sign-in diagnostics\n\n' + JSON.stringify({eligibility:accountCounts, failures:counts}) + '\n');
+  }
+} catch {
+  console.log('Recent Auth logs could not be inspected.');
+}
