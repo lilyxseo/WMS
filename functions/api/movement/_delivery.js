@@ -42,7 +42,7 @@ export function firstEmptyMovementRow(values,destination){
 }
 function movementStatusFormula(row){
  const initial=`F${row}`,actual=`G${row}`;
- return `=IF(${initial}="","",IF(OR(${initial}=${actual},${actual}="DONE"),"Done",IF(${actual}="","Belum",IF(${actual}="kosong","Kosong",IF(${actual}>${initial},"Lebih",IF(${initial}>${actual},"Kurang","Belum"))))))`;
+ return `=IF(${initial}="";"";IF(OR(${initial}=${actual};${actual}="DONE");"Done";IF(${actual}="";"Belum";IF(${actual}="kosong";"Kosong";IF(${actual}>${initial};"Lebih";IF(${initial}>${actual};"Kurang";"Belum"))))))`;
 }
 export function buildMovementWriteRequests({sheet,start,values,job,destination,businessDate}){
  const receipt={kind:'movement',hash:job.payload_hash,destination,processed:values.length,businessDate};

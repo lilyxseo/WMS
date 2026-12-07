@@ -41,7 +41,7 @@ test('Inventory Movement fills only column H with row-relative status formulas i
  assert.ok(write.updateCells.rows.every(row=>row.values.length===7));
  assert.deepEqual(formula.repeatCell,{
   range:{sheetId:7,startRowIndex:1127,endRowIndex:1129,startColumnIndex:7,endColumnIndex:8},
-  cell:{userEnteredValue:{formulaValue:'=IF(F1128="","",IF(OR(F1128=G1128,G1128="DONE"),"Done",IF(G1128="","Belum",IF(G1128="kosong","Kosong",IF(G1128>F1128,"Lebih",IF(F1128>G1128,"Kurang","Belum"))))))'}},
+  cell:{userEnteredValue:{formulaValue:'=IF(F1128="";"";IF(OR(F1128=G1128;G1128="DONE");"Done";IF(G1128="";"Belum";IF(G1128="kosong";"Kosong";IF(G1128>F1128;"Lebih";IF(F1128>G1128;"Kurang";"Belum"))))))'}},
   fields:'userEnteredValue',
  });
  assert.ok(receipt.createDeveloperMetadata);
