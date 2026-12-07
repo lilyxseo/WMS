@@ -29,3 +29,21 @@ test('capacity expansion, date format, string SKU and receipt remain in the same
  const requests=build(2,'0012',2);assert.equal(requests[0].appendDimension.length,1);const write=requests.find(request=>request.updateCells).updateCells;
  assert.equal(write.rows[0].values[3].userEnteredValue.stringValue,'0012');assert.equal(write.rows[0].values[0].userEnteredFormat.numberFormat.type,'DATE');assert.ok(requests.at(-1).createDeveloperMetadata);
 });
+
+test('Inventory Movement fills only column H with row-relative status formulas in the same batch',()=>{
+ const requests=buildMovementWriteRequests({
+  sheet:{sheetId:7,gridProperties:{rowCount:30000}},start:1127,
+  values:[['2026-12-07','A','B','0012','Product',7,7],['2026-12-07','C','D','0013','Product',5,2]],
+  job,destination:'inventory',businessDate:'2026-12-07',
+ });
+ const [insert,write,formula,receipt]=requests;
+ assert.ok(insert.insertDimension);
+ assert.ok(write.updateCells.rows.every(row=>row.values.length===7));
+ assert.deepEqual(formula.repeatCell,{
+  range:{sheetId:7,startRowIndex:1127,endRowIndex:1129,startColumnIndex:7,endColumnIndex:8},
+  cell:{userEnteredValue:{formulaValue:'=IF(F1128="","",IF(OR(F1128=G1128,G1128="DONE"),"Done",IF(G1128="","Belum",IF(G1128="kosong","Kosong",IF(G1128>F1128,"Lebih",IF(F1128>G1128,"Kurang","Belum"))))))'}},
+  fields:'userEnteredValue',
+ });
+ assert.ok(receipt.createDeveloperMetadata);
+ assert.ok(!build(1127).some(request=>request.repeatCell));
+});

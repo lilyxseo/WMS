@@ -25,9 +25,9 @@ async function fixture(t,{failDestination,lateFailure,holdInventory,failFinalChe
   assert.equal(url.hostname,'sheets.googleapis.com');const destination=url.pathname.includes('/inventory')?'inventory':'barangMasuk';
   if(url.pathname.endsWith('/developerMetadata:search'))return Response.json({matchedDeveloperMetadata:receipts.has(destination)?[{developerMetadata:{metadataValue:receipts.get(destination)}}]:[]});
   if(options.method==='POST'){
-   assert.ok(url.pathname.endsWith(':batchUpdate'));assert.equal(body.requests.length,3);assert.ok(body.requests[0].insertDimension);assert.ok(body.requests[1].updateCells);assert.ok(body.requests[2].createDeveloperMetadata);assert.deepEqual(body.requests[2].createDeveloperMetadata.developerMetadata.location,{spreadsheet:true});
+   assert.ok(url.pathname.endsWith(':batchUpdate'));assert.equal(body.requests.length,destination==='inventory'?4:3);assert.ok(body.requests[0].insertDimension);assert.ok(body.requests[1].updateCells);if(destination==='inventory')assert.ok(body.requests[2].repeatCell);const receipt=body.requests.at(-1).createDeveloperMetadata.developerMetadata;assert.deepEqual(receipt.location,{spreadsheet:true});
    if(failDestination===destination)return Response.json({error:{message:'The caller does not have permission'}},{status:403});
-   writes.push({destination,body});receipts.set(destination,body.requests[2].createDeveloperMetadata.developerMetadata.metadataValue);
+   writes.push({destination,body});receipts.set(destination,receipt.metadataValue);
    if(holdInventory&&destination==='inventory')await new Promise(resolve=>release=resolve);
    if(lateFailure===destination)throw TypeError('Reply lost after write');
    return Response.json({replies:[{},{}]});

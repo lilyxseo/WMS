@@ -40,6 +40,10 @@ export function firstEmptyMovementRow(values,destination){
  while(index<values.length&&(values[index]||[]).slice(0,businessColumns).some(value=>text(value)!==''))index++;
  return index;
 }
+function movementStatusFormula(row){
+ const initial=`F${row}`,actual=`G${row}`;
+ return `=IF(${initial}="","",IF(OR(${initial}=${actual},${actual}="DONE"),"Done",IF(${actual}="","Belum",IF(${actual}="kosong","Kosong",IF(${actual}>${initial},"Lebih",IF(${initial}>${actual},"Kurang","Belum"))))))`;
+}
 export function buildMovementWriteRequests({sheet,start,values,job,destination,businessDate}){
  const receipt={kind:'movement',hash:job.payload_hash,destination,processed:values.length,businessDate};
  const dateSerial=Date.parse(businessDate+'T00:00:00Z')/86400000+25569;
@@ -51,6 +55,12 @@ export function buildMovementWriteRequests({sheet,start,values,job,destination,b
   // each other even when both observed the same empty business row.
   {insertDimension:{range:{sheetId:sheet.sheetId,dimension:'ROWS',startIndex:start,endIndex:start+values.length},inheritFromBefore:false}},
   {updateCells:{start:{sheetId:sheet.sheetId,rowIndex:start,columnIndex:0},rows:values.map(row=>({values:cells(row)})),fields:'userEnteredValue,userEnteredFormat.numberFormat'}},
+  // Sheets shifts the relative F/G references for each row in the repeat range.
+  ...(destination==='inventory'?[{repeatCell:{
+   range:{sheetId:sheet.sheetId,startRowIndex:start,endRowIndex:start+values.length,startColumnIndex:7,endColumnIndex:8},
+   cell:{userEnteredValue:{formulaValue:movementStatusFormula(start+1)}},
+   fields:'userEnteredValue',
+  }}]:[]),
   {createDeveloperMetadata:{developerMetadata:{metadataKey:'wms_movement_'+job.id,metadataValue:JSON.stringify(receipt),location:{spreadsheet:true},visibility:'DOCUMENT'}}}
  ];
 }
