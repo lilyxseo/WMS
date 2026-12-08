@@ -71,7 +71,7 @@ test('direct spreadsheet pages revalidate while visible and defer during editing
 
 test('Asset Store background revalidation preserves pagination and search filters',async()=>{
  const state={selectedSheet:'Asset',page:4,search:'MERLYN',sortColumn:'SKU',cache:{Asset:{rows:[]},Other:{rows:[]}}};
- const context=vm.createContext({ASSET_STORE_STATE:state,renderAssetStorePage(){}});
+ const context=vm.createContext({ASSET_STORE_STATE:state,AbortController,renderAssetStorePage(){}});
  vm.runInContext(frontend.slice(frontend.indexOf('async function selectAssetStoreSheet('),frontend.indexOf('async function refreshAssetStore()')),context);
  await context.selectAssetStoreSheet('Asset',{preservePage:true});assert.equal(state.page,4);assert.equal(state.search,'MERLYN');assert.equal(state.sortColumn,'SKU');
  await context.selectAssetStoreSheet('Other');assert.equal(state.page,1);

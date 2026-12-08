@@ -17,14 +17,17 @@ export async function handleAssetRead({request,env},{identity=getNoteIdentity,ge
  const sectionIndex=(values[0]||[]).findIndex(name=>/^section$/i.test(String(name).trim()));
  let sectionOptions=[];
  if(sectionIndex>=0){
-  const column=columnName(sectionIndex),quoted="'"+sheet.replaceAll("'","''")+"'";
-  const rules=await read('?'+new URLSearchParams({ranges:`${quoted}!${column}2:${column}100`,fields:'sheets.data.rowData.values.dataValidation'}));
-  const condition=rules.sheets?.flatMap(item=>item.data||[]).flatMap(item=>item.rowData||[]).flatMap(item=>item.values||[]).map(item=>item.dataValidation?.condition).find(item=>['ONE_OF_LIST','ONE_OF_RANGE'].includes(item?.type));
-  if(condition?.type==='ONE_OF_LIST')sectionOptions=(condition.values||[]).map(item=>item.userEnteredValue||'');
-  else if(condition?.type==='ONE_OF_RANGE'){
-   const reference=String(condition.values?.[0]?.userEnteredValue||'').replace(/^=/,'');
-   if(reference){const options=await read('/values/'+encodeURIComponent(reference));sectionOptions=(options.values||[]).flat();}
-  }else sectionOptions=values.slice(1).map(row=>row[sectionIndex]||'');
+  sectionOptions=values.slice(1).map(row=>row[sectionIndex]||'');
+  try{
+   const column=columnName(sectionIndex),quoted="'"+sheet.replaceAll("'","''")+"'";
+   const rules=await read('?'+new URLSearchParams({ranges:`${quoted}!${column}2:${column}100`,fields:'sheets.data.rowData.values.dataValidation'}));
+   const condition=rules.sheets?.flatMap(item=>item.data||[]).flatMap(item=>item.rowData||[]).flatMap(item=>item.values||[]).map(item=>item.dataValidation?.condition).find(item=>['ONE_OF_LIST','ONE_OF_RANGE'].includes(item?.type));
+   if(condition?.type==='ONE_OF_LIST')sectionOptions=(condition.values||[]).map(item=>item.userEnteredValue||'');
+   else if(condition?.type==='ONE_OF_RANGE'){
+    const reference=String(condition.values?.[0]?.userEnteredValue||'').replace(/^=/,'');
+    if(reference){const options=await read('/values/'+encodeURIComponent(reference));sectionOptions=(options.values||[]).flat();}
+   }
+  }catch{/* Section suggestions are optional; keep the sheet rows available. */}
   sectionOptions=[...new Set(sectionOptions.map(String).map(value=>value.trim()).filter(Boolean))];
  }
  return json({success:true,values,sectionOptions});
