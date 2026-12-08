@@ -3311,7 +3311,36 @@ const ASSET_STORE_SOURCE_COLUMN="Nama Sheet";
 const ASSET_STORE_STATE={sheetList:[],selectedSheet:"",cache:{},loadingList:false,loadingData:false,listError:"",dataError:"",failedSheets:[],controller:null,searchInput:"",search:"",searchTimer:null,searchToken:0,minSearchLength:2,sortColumn:"",sortDirection:"asc",columnFilter:"all",page:1,pageSize:100,lastLoadedAt:{}};
 function bindAssetStoreEvents(){document.addEventListener('click',event=>{const cell=event.target.closest('[data-asset-cell]');if(cell)editAssetStoreCell(cell);});document.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('[data-asset-cell]')){event.preventDefault();editAssetStoreCell(event.target);}});document.addEventListener('click',e=>{const button=e.target.closest('[data-asset-action]');if(button)openAssetStoreEditor(button.dataset.assetAction,button.dataset.sheet||ASSET_STORE_STATE.selectedSheet,Number(button.dataset.row));});document.addEventListener("change",e=>{if(e.target?.id==="assetStoreSheetSelect")selectAssetStoreSheet(e.target.value);if(e.target?.id==="assetStoreSortColumn"){ASSET_STORE_STATE.sortColumn=e.target.value;ASSET_STORE_STATE.page=1;renderAssetStoreTableOnly();}if(e.target?.id==="assetStoreSortDir"){ASSET_STORE_STATE.sortDirection=e.target.value;ASSET_STORE_STATE.page=1;renderAssetStoreTableOnly();}if(e.target?.id==="assetStoreColumnFilter"){ASSET_STORE_STATE.columnFilter=e.target.value;ASSET_STORE_STATE.page=1;renderAssetStoreTableOnly();}});document.addEventListener("input",e=>{if(e.target?.id!=="assetStoreSearch")return;ASSET_STORE_STATE.searchInput=e.target.value||"";const debounceToken=++ASSET_STORE_STATE.searchToken;clearTimeout(ASSET_STORE_STATE.searchTimer);ASSET_STORE_STATE.searchTimer=setTimeout(()=>{if(debounceToken!==ASSET_STORE_STATE.searchToken)return;const rawInput=String(ASSET_STORE_STATE.searchInput||"").trim();ASSET_STORE_STATE.search=rawInput.length>=ASSET_STORE_STATE.minSearchLength?rawInput:"";ASSET_STORE_STATE.page=1;renderAssetStoreTableOnly();},380);});document.addEventListener("click",e=>{if(e.target?.closest("#assetStoreRefreshBtn"))refreshAssetStore();if(e.target?.closest('[data-retry-asset]')){selectAssetStoreSheet(ASSET_STORE_STATE.selectedSheet,{preservePage:true,retryFailed:true});return;}if(e.target?.closest('[data-retry-asset-list]')){ASSET_STORE_STATE.sheetList=[];ASSET_STORE_STATE.listError='';ensureAssetStoreList();return;}const pg=e.target?.closest("[data-asset-store-page]");if(pg){ASSET_STORE_STATE.page=Math.max(1,ASSET_STORE_STATE.page+(Number(pg.dataset.assetStorePage)||0));renderAssetStoreTableOnly();return;}});}
 async function fetchAssetStoreSheetList(){const url='/api/asset-store';const {res,data:json}=await fetchPageJson('Asset',url);if(!res.ok||json.error||json.success===false)throw new Error(json.message||(json.error&&json.error.message)||res.statusText||'Gagal memuat daftar sheet');return (json.sheets||[]).map((s,idx)=>({key:String(s?.properties?.title||`Sheet${idx+1}`),name:String(s?.properties?.title||`Sheet ${idx+1}`)})).filter(sheet=>sheet.name.toLowerCase().includes('asset'));}
-async function fetchAssetStoreSheetData(sheetName,signal){const url='/api/asset-store?'+new URLSearchParams({sheet:sheetName});const {res,data:json}=await fetchPageJson('Asset',url,{signal});if(!res.ok||json.error||json.success===false)throw new Error(json.message||(json.error&&json.error.message)||res.statusText||'Gagal memuat data sheet');const values=Array.isArray(json.values)?json.values:[];if(!values.length)return {columns:[],rows:[],headerError:false};const headers=(values[0]||[]).map(v=>String(v||'').trim());if(!headers.some(Boolean))return {columns:[],rows:[],headerError:true};const columns=headers.map((h,i)=>h||`Column ${i+1}`);const rows=[];for(let i=1;i<values.length;i++){const line=values[i]||[];if(!line.some(c=>String(c||'').trim()))continue;const row={__rowNumber:i+1};columns.forEach((c,idx)=>{row[c]=line[idx]??'';});rows.push(row);}return {columns,rows,sectionOptions:json.sectionOptions||[],headerError:false};}
+function parseAssetStoreSheet(json){
+ const values=Array.isArray(json.values)?json.values:[];
+ const hasValue=row=>row.some(value=>String(value??'').trim()!=='');
+ const headerIndex=values.findIndex(hasValue);
+ if(headerIndex<0)return {columns:[],rows:[],headerError:false};
+ const columns=values[headerIndex].map((value,index)=>String(value??'').trim()||`Column ${index+1}`);
+ const rows=[];
+ for(let index=headerIndex+1;index<values.length;index++){
+  const line=values[index];
+  if(!hasValue(line))continue;
+  const row={__rowNumber:index+1};
+  columns.forEach((column,col)=>{row[column]=line[col]??'';});
+  rows.push(row);
+ }
+ const section=columns.find(column=>/^section$/i.test(column));
+ const sectionOptions=json.sectionOptions||[...new Set(rows.map(row=>section&&row[section]).filter(Boolean))];
+ return {columns,rows,sectionOptions,headerError:false,loadedInBatch:!Object.hasOwn(json,'sectionOptions')};
+}
+async function fetchAssetStoreSheetData(sheetName,signal){
+ const url='/api/asset-store?'+new URLSearchParams({sheet:sheetName});
+ const {res,data}=await fetchPageJson('Asset',url,{signal});
+ if(!res.ok||!data?.success)throw Error(data?.message||'Gagal memuat data sheet.');
+ return parseAssetStoreSheet(data);
+}
+async function fetchAssetStoreBatch(names,signal){
+ const params=new URLSearchParams(names.map(name=>['sheetBatch',name]));
+ const {res,data}=await fetchPageJson('Asset','/api/asset-store?'+params,{signal});
+ if(!res.ok||!data?.success||!Array.isArray(data.sheets))throw Error('Gagal memuat batch Asset Store.');
+ return data.sheets.map(sheet=>({name:sheet.name,data:parseAssetStoreSheet(sheet)}));
+}
 async function ensureAssetStoreList(){if(ASSET_STORE_STATE.sheetList.length||ASSET_STORE_STATE.loadingList)return;ASSET_STORE_STATE.loadingList=true;ASSET_STORE_STATE.listError="";renderAssetStorePage();try{ASSET_STORE_STATE.sheetList=await fetchAssetStoreSheetList();}catch(err){ASSET_STORE_STATE.listError=err.message||"Gagal memuat daftar sheet";}finally{ASSET_STORE_STATE.loadingList=false;if(!ASSET_STORE_STATE.selectedSheet&&ASSET_STORE_STATE.sheetList.length)ASSET_STORE_STATE.selectedSheet=ASSET_STORE_STATE.sheetList[0].key;renderAssetStorePage();if(ASSET_STORE_STATE.selectedSheet)selectAssetStoreSheet(ASSET_STORE_STATE.selectedSheet);}}
 async function selectAssetStoreSheet(sheetName,{preservePage=false,force=false,retryFailed=false}={}){
  const state=ASSET_STORE_STATE;
@@ -3323,22 +3352,41 @@ async function selectAssetStoreSheet(sheetName,{preservePage=false,force=false,r
  state.dataError="";
  const sheets=sheetName?[sheetName]:state.sheetList.map(sheet=>sheet.key);
  const failedBefore=new Set(state.failedSheets);
- const unloaded=sheets.filter(name=>force||!state.cache[name]||state.cache[name].headerError||(retryFailed&&failedBefore.has(name)));
+ const unloaded=sheets.filter(name=>force||!state.cache[name]||(sheetName&&state.cache[name].loadedInBatch)||(retryFailed&&failedBefore.has(name)));
  state.failedSheets=[];
  state.loadingData=unloaded.length>0;
  if(!unloaded.length){state.controller=null;renderAssetStorePage();return;}
  renderAssetStoreTableOnly();
  const failures=new Map();
+ const loaded=new Set();
+ function save(name,data){
+  state.cache[name]=data;
+  state.lastLoadedAt[name]=new Date().toISOString();
+  loaded.add(name);
+ }
+ if(!sheetName){
+  for(let start=0;start<unloaded.length;start+=12){
+   const group=unloaded.slice(start,start+12);
+   if(group.length<2)continue;
+   try{
+    const result=await fetchAssetStoreBatch(group,controller.signal);
+    if(controller.signal.aborted)return;
+    for(const {name,data} of result)if(group.includes(name))save(name,data);
+   }catch{
+    if(controller.signal.aborted)return;
+   }
+  }
+ }
+ const remaining=unloaded.filter(name=>!loaded.has(name));
  let cursor=0;
  async function loadNext(){
-  while(!controller.signal.aborted&&cursor<unloaded.length){
-   const name=unloaded[cursor++];
+  while(!controller.signal.aborted&&cursor<remaining.length){
+   const name=remaining[cursor++];
    try{
     const data=await fetchAssetStoreSheetData(name,controller.signal);
     if(controller.signal.aborted)return;
     if(data.headerError)throw Error('Header tidak terdeteksi.');
-    state.cache[name]=data;
-    state.lastLoadedAt[name]=new Date().toISOString();
+    save(name,data);
    }catch(error){
     if(controller.signal.aborted)return;
     failures.set(name,error.message||'Gagal memuat data sheet.');

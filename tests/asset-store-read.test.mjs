@@ -31,3 +31,20 @@ test('Asset data remains available when optional Section suggestions cannot be r
  assert.equal(response.status,200);
  assert.deepEqual(await response.json(),{success:true,values,sectionOptions:['Ruang Meeting']});
 });
+
+test('Asset batches read multiple verified tabs in a single Sheets values call',async()=>{
+ const calls=[];
+ const request=new Request('https://wms.test/api/asset-store?sheetBatch=Asset+A&sheetBatch=Asset+B&sheetBatch=Other');
+ const response=await handleAssetRead({request,env:{}},{
+  identity:async()=>({id:'staff'}),getToken:async()=>'token',
+  fetchFn:async input=>{
+   const url=new URL(input);
+   calls.push(url);
+   if(!url.pathname.includes('batchGet'))return Response.json({sheets:['Asset A','Asset B','Other'].map(title=>({properties:{title}}))});
+   assert.deepEqual(url.searchParams.getAll('ranges'),["'Asset A'!A1:ZZ","'Asset B'!A1:ZZ"]);
+   return Response.json({valueRanges:[{range:"'Asset A'!A1:ZZ",values:[['Asset'],['Printer']]},{range:"'Asset B'!A1:ZZ"}]});
+  },
+ });
+ assert.equal(calls.length,2);
+ assert.deepEqual(await response.json(),{success:true,sheets:[{name:'Asset A',values:[['Asset'],['Printer']]},{name:'Asset B',values:[]}]});
+});

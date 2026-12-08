@@ -29,6 +29,7 @@ test('All Asset sheets load with bounded concurrency and a partial retry keeps s
  let outstanding=0,peak=0,fail=true;
  const requests=[];
  const context=vm.createContext({ASSET_STORE_STATE:state,AbortController,renderAssetStoreTableOnly(){},renderAssetStorePage(){},
+  async fetchAssetStoreBatch(){throw Error('Batch temporarily unavailable');},
   async fetchAssetStoreSheetData(name){
    requests.push(name);
    peak=Math.max(peak,++outstanding);
