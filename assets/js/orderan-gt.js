@@ -27,14 +27,19 @@ function statusBadge(value) {
 
 export function filterGtOrders(orders, view, search, {status='', pickingStatus=''}={}) {
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return orders.filter(order => {
-    if (view === 'active' && !order.active) return false;
-    if (!matchesStatusGroup(order,status)) return false;
-    if ((status || pickingStatus) && !order.items.some(item =>
-      (!status || item.status === status) && (!pickingStatus || item.pickingStatus === pickingStatus)
-    )) return false;
-    const haystack = [order.orderNumber,order.date,order.customer,...order.items.flatMap(item => [item.sku,item.product,item.status,item.pickingStatus,item.payment])].join(' ').toLowerCase();
-    return terms.every(term => haystack.includes(term));
+  return orders.flatMap(order => {
+    if (view === 'active' && !order.active) return [];
+    if (!matchesStatusGroup(order,status)) return [];
+    const orderText = [order.orderNumber,order.date,order.customer].join(' ').toLowerCase();
+    const itemTerms = terms.filter(term => !orderText.includes(term));
+    const matchesStatus = item => (!status || item.status === status) && (!pickingStatus || item.pickingStatus === pickingStatus);
+    if (!itemTerms.length) return order.items.some(matchesStatus) ? [order] : [];
+    const items = order.items.filter(item => {
+      if (!matchesStatus(item)) return false;
+      const itemText = [item.sku,item.product,item.status,item.pickingStatus,item.payment].join(' ').toLowerCase();
+      return itemTerms.every(term => itemText.includes(term));
+    });
+    return items.length ? [{...order,items}] : [];
   });
 }
 export function gtOrderStatusCounts(orders) {

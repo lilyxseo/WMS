@@ -85,3 +85,13 @@ test('order activity respects sheet status and shipping, with Close overriding m
   assert.equal(new Map(gtOrderStatusCounts(orders)).get('FULLFIL'),2);
   assert.equal(filterGtOrders(orders,'all','',{status:'Close'}).length,1);
 });
+
+test('SKU searches return only matching items while order searches retain full details',()=>{
+  const orders=readGtOrders(sheet);
+  const [match]=filterGtOrders(orders,'all','SO100 gt-02');
+  assert.deepEqual(match.items.map(item=>item.sku),['GT-02']);
+  assert.deepEqual(filterGtOrders(orders,'all','gt-02',{status:'BARU'}),[]);
+  assert.deepEqual(filterGtOrders(orders,'all','0012 GT-02'),[]);
+  assert.deepEqual(filterGtOrders(orders,'all','SO100')[0].items.map(item=>item.sku),['0012','GT-02']);
+  assert.equal(orders[0].items.length,2);
+});

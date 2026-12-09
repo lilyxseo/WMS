@@ -1,5 +1,5 @@
 import {mountInventoryHistory} from './inventory-history.js?v=__APP_VERSION__';
-import {mountGtOrders} from './orderan-gt.js?v=__APP_VERSION__&sheet=1863892024';
+import {mountGtOrders} from './orderan-gt.js?v=__APP_VERSION__&sheet=1863892024&sku=2';
 import {BALIKAN_BASE_COLUMNS} from './balikan-columns.js';
 import {assetEditorFields,assetToday} from './asset-editor.js';
 import {createMovementDelivery} from './movement-delivery.js?v=__APP_VERSION__';
