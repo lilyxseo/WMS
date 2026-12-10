@@ -10,7 +10,7 @@ export function normalizeMovementLocation(value){
 const key=(...parts)=>JSON.stringify(parts);
 const zero=value=>Math.abs(value)<0.000001;
 const kinds={'INTERNAL STOCK TRANSFER':{field:'internal_stock_transfer',label:'INTERNAL STOCK TRANSFER'},REPLENISHMENT:{field:'replenishment',label:'REPLENISHMENT'}};
-export function movementImpactFindings(context,stock,{normalizeSku,number,businessDate,stockCheckedAt,now=new Date()}={}){
+export function movementImpactFindings(context,stock,{normalizeSku,number,businessDate,stockCheckedAt,liveSheet=false,now=new Date()}={}){
  const findings=[],groups=new Map(),net=new Map(),unknown=new Set(),seen=new Map(),stockByLocation=new Map(),activity=new Map();
  let skipped=0,checked=0;
  const cutoff=text(stockCheckedAt)?new Date(stockCheckedAt).getTime():NaN,nowMs=new Date(now).getTime();
@@ -28,11 +28,12 @@ export function movementImpactFindings(context,stock,{normalizeSku,number,busine
   if(date.slice(0,4)!==businessDate.slice(0,4))continue;
   const from=normalizeMovementLocation(row.from_location),to=normalizeMovementLocation(row.to_location);
   const observed=text(row.synced_at)?new Date(row.synced_at).getTime():NaN;
-  if(!from||!to||!Number.isFinite(observed)){unknown.add(sku);skipped++;continue;}
-  seen.set(sku,Math.max(seen.get(sku)||0,observed));
+  if(!from||!to||(!liveSheet&&!Number.isFinite(observed))){unknown.add(sku);skipped++;continue;}
+  if(!liveSheet)seen.set(sku,Math.max(seen.get(sku)||0,observed));
   if(qty===0||from===to){
    findings.push({category:'MOVEMENT_NO_EFFECT',row,location:`${from} → ${to}`,issue:qty===0?'Qty movement 0; tidak ada stok yang dipindahkan.':'From dan To sama; movement tidak memindahkan lokasi.',evidence:`Barang Masuk baris ${row.source_row_number??'-'}: ${from} → ${to}, qty ${qty}, tanggal ${date}.`,recommendation:'Periksa input movement dan koreksi transaksi yang salah; jangan membuat transaksi pengganti sebelum mengecek riwayat.',confidence:'record'});continue;
   }
+  if(liveSheet){skipped++;continue;}
   const groupKey=key(sku,from,to,kind.field),group=groups.get(groupKey)||{sku,from,to,kind,qty:0,row,date};
   group.qty+=qty;
   if(date>group.date||(date===group.date&&Number(row.source_row_number)>Number(group.row.source_row_number))){group.row=row;group.date=date;}

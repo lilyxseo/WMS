@@ -1,17 +1,10 @@
-import { getRequestRole } from './_authz.js';
-import { readWarningSnapshot } from './_warning-snapshot.js';
+import {onRequestGet as readWarnings} from './inventory-warnings.js';
 
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=30' } });
-}
-
-export async function onRequestGet({ request, env }) {
-  if (!(await getRequestRole(request, env))) return json({ success: false, message: 'Sesi tidak valid' }, 401);
-  try {
-    const result=await readWarningSnapshot(env,{limit:1});
-    return json({success:true,source:'supabase',summary:{...result.summary,warningCount:result.summary.total},partial:result.partial,checkedAt:result.checkedAt,snapshotStale:result.snapshotStale});
-  } catch (error) {
-    console.error('[InventoryWarningSummary]', error?.message || error);
-    return json({ success: false, source: 'supabase', message: 'Gagal menghitung warning inventory.' }, 502);
-  }
+export async function onRequestGet(context) {
+  const url = new URL(context.request.url);
+  url.search = '?limit=1';
+  const response = await readWarnings({...context,request:new Request(url,context.request)});
+  if (!response.ok) return response;
+  const {source,summary,partial,checkedAt} = await response.json();
+  return Response.json({success:true,source,summary:{...summary,warningCount:summary.total},partial,checkedAt},{headers:response.headers});
 }

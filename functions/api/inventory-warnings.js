@@ -1,11 +1,23 @@
-import { getRequestRole } from './_authz.js';
-import { readWarningSnapshot } from './_warning-snapshot.js';
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store' } });
-export async function onRequestGet({ request, env }) {
-  if (!(await getRequestRole(request, env))) return json({ success: false, message: 'Sesi tidak valid' }, 401);
-  try { const url = new URL(request.url), result = await readWarningSnapshot(env, Object.fromEntries(url.searchParams)); return json({ success: true, source: 'supabase', ...result }); }
-  catch (error) {
-    console.error('[InventoryWarnings]', error?.message || error, error?.failures || '');
-    return json({ success: false, message: error?.message||'Hasil pemeriksaan server belum tersedia.', unavailableSources: (error?.failures || []).map(item => item.source) }, 502);
+import {getRequestRole} from './_authz.js';
+import {loadSheetWarnings} from './_warning-sheets.js';
+import {consolidateOutboundWarnings,queryInventoryWarnings,summarizeInventoryWarnings} from './_inventory-warnings.js';
+
+const headers = {'Cache-Control':'private, no-store'};
+
+export async function onRequestGet({request,env}) {
+  if (!(await getRequestRole(request,env))) {
+    return Response.json({success:false,message:'Sesi tidak valid'},{status:401,headers});
+  }
+  try {
+    const options = Object.fromEntries(new URL(request.url).searchParams);
+    const result = await loadSheetWarnings(env,{full:true});
+    const rows = consolidateOutboundWarnings(result.rows);
+    return Response.json({
+      ...result,...queryInventoryWarnings(rows,{...options,full:options.full === 'true'}),
+      success:true,source:'google_sheets',summary:summarizeInventoryWarnings(rows),
+    },{headers});
+  } catch (error) {
+    console.warn('[InventoryWarnings]',error.message);
+    return Response.json({success:false,message:'Pemeriksaan Google Sheets gagal. '+error.message},{status:502,headers});
   }
 }

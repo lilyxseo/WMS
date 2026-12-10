@@ -1,3 +1,5 @@
+import {queryInventoryWarnings} from '../../assets/js/utils/warning-query.js';
+export {queryInventoryWarnings};
 import {attachNegativeStockTraces} from './_negative-stock-trace.js';
 import {businessDateKey} from './_inventory-analytics.js';
 import {normalizeTransactionDate} from './_transaction-read.js';
@@ -11,7 +13,6 @@ export const WARNING_CATEGORIES=Object.freeze({
  MOVEMENT_NOT_REFLECTED:'Movement Belum Berdampak',MOVEMENT_NO_EFFECT:'Movement Tanpa Perubahan',
 });
 const SOURCE_NAMES={kartuStok:'Kartu Stok',rpl:'RPL',bulky:'BULKY',barangMasuk:'Barang Masuk',barangKeluar:'Barang Keluar'};
-const rank={High:1,Medium:2,Low:3};
 export const normalizeWarningSku=value=>String(value??'').replace(/[\u00A0\u200B-\u200D\u2060\uFEFF]/g,'').normalize('NFKC').trim().toUpperCase();
 export const normalizeWarningName=value=>normalizeWarningSku(value).replace(/[^\p{L}\p{N}]/gu,'');
 const text=value=>String(value??'').trim();
@@ -153,19 +154,11 @@ export function summarizeInventoryWarnings(warnings){
  return {total:warnings.length,...counts,affectedSku:skus.size,byCategory};
 }
 
-export function queryInventoryWarnings(allRows,options={}){
- const severity=text(options.severity),category=text(options.category),source=text(options.source),terms=text(options.search).toLocaleLowerCase('id-ID').split(/\s+/).filter(Boolean);
- let rows=allRows.filter(row=>(!severity||severity==='all'||row.severity===severity)&&(!category||category==='all'||row.category===category)&&(!source||source==='all'||row.source.split(' / ').includes(source))&&terms.every(term=>`${row.sku} ${(row.relatedSkus||[]).join(' ')} ${row.namaBarang} ${row.issue} ${row.location} ${row.evidence}`.toLocaleLowerCase('id-ID').includes(term)));
- const collator=new Intl.Collator('id-ID',{sensitivity:'base',numeric:true});
- const latest=row=>{const trace=row.deductionTrace,candidates=trace?[...(trace.transactions||[]),...(trace.primary?[trace.primary]:[])]:[{eventDate:row.eventDate,row:row.sourceRow,source:row.source}];return candidates.map(item=>({...item,date:normalizeTransactionDate(item.eventDate||item.date).value||''})).filter(item=>item.date).sort((a,b)=>b.date.localeCompare(a.date)||(a.source===b.source?(Number(b.row)||0)-(Number(a.row)||0):0))[0]||{date:'',row:0};};
- const dated=new Map(rows.map(row=>[row,latest(row)]));const date=row=>dated.get(row).date;
- const comparators={sku:(a,b)=>collator.compare(a.sku,b.sku),name:(a,b)=>collator.compare(a.namaBarang,b.namaBarang),category:(a,b)=>collator.compare(a.categoryLabel,b.categoryLabel),newest:(a,b)=>date(b).localeCompare(date(a))||(dated.get(a).source===dated.get(b).source?(Number(dated.get(b).row)||0)-(Number(dated.get(a).row)||0):0),severity:(a,b)=>(rank[a.severity]||9)-(rank[b.severity]||9)};
- const compare=comparators[options.sort]||comparators.severity;rows.sort((a,b)=>compare(a,b)||collator.compare(a.sku,b.sku)||collator.compare(a.id,b.id));
- const total=rows.length,limit=Math.min(100,Math.max(1,parseInt(options.limit,10)||25)),page=Math.min(Math.max(1,Math.ceil(total/limit)),Math.max(1,parseInt(options.page,10)||1));
- return {rows:options.full===true?rows:rows.slice((page-1)*limit,page*limit),total,page,limit};
-}
 export async function loadInventoryWarnings(env,options={}){
- const data=await loadWarningData(env),allStockReady=data.verification.filter(item=>['kartu_stok','rpl','bulky'].includes(item.source)).every(item=>item.ready);
+ return evaluateInventoryWarnings(await loadWarningData(env),options);
+}
+export function evaluateInventoryWarnings(data,options={}){
+ const allStockReady=data.verification.filter(item=>['kartu_stok','rpl','bulky'].includes(item.source)).every(item=>item.ready);
  const warnings=attachNegativeStockTraces(buildInventoryWarnings(data.rows,{allowCrossSource:allStockReady}),data.negativeContext,{ready:data.negativeContextReady});if(data.outboundFromReady)warnings.push(...outboundFromWarnings(data.outboundFrom));
  const outboundLocationReady=!!data.outboundFromReady&&data.verification.some(item=>item.source==='barang_masuk'&&item.ready);
  if(outboundLocationReady)warnings.push(...outboundLocationWarnings(data.outboundFrom));
@@ -177,12 +170,12 @@ export async function loadInventoryWarnings(env,options={}){
  const movementStock=['kartuStok','rpl','bulky'].flatMap(key=>data.rows[key].map(row=>({...row,warningSource:SOURCE_NAMES[key]})));
  const stockSnapshots=data.verification.filter(item=>['kartu_stok','rpl','bulky'].includes(item.source)).map(item=>new Date(item.lastSuccess||'').getTime());
  const earliestStockSnapshot=stockSnapshots.every(Number.isFinite)?new Date(Math.min(...stockSnapshots)).toISOString():null;
- const movement=movementImpactFindings(data.movement,movementStock,{normalizeSku:normalizeWarningSku,number:warningNumber,businessDate:businessDateKey(),stockCheckedAt:earliestStockSnapshot});
+ const movement=movementImpactFindings(data.movement,movementStock,{normalizeSku:normalizeWarningSku,number:warningNumber,businessDate:businessDateKey(),stockCheckedAt:earliestStockSnapshot,liveSheet:data.liveSheet});
  if(data.movementReady)for(const item of movement.findings){const finding=warning(item.category,'Medium','Barang Masuk',item.row,item.issue,item.evidence,item.recommendation,item.confidence);finding.location=item.location;warnings.push(finding);}
  const stock=data.rows.kartuStok,referenceRows=[...data.rows.rpl,...data.rows.bulky];
  const validReference=referenceRows.filter(row=>{const a=warningNumber(row.stok_akhir),r=warningNumber(row.netsuite),d=warningNumber(row.selisih);return a!==null&&r!==null&&d!==null&&!differs(a-r,d);});
  const checks=[{key:'balance',label:'Rumus saldo Kartu Stok',checked:stock.filter(row=>stockBalance(row)).length,skipped:stock.filter(row=>!stockBalance(row)).length},{key:'accuracy',label:'Referensi accuracy',checked:validReference.length,skipped:referenceRows.length-validReference.length,note:'Diperiksa hanya jika stok, NETSUITE, dan SELISIH lengkap serta saling cocok.'},{key:'ledger',label:'Riwayat masuk/keluar',ready:data.ledgerReady,note:'Tidak membandingkan jumlah transaksi dengan saldo satu lokasi.'}];
- checks.push({key:'movement',label:'Dampak movement',ready:data.movementReady,checked:data.movementReady?movement.checked:undefined,skipped:movement.skipped,note:data.movementReady?'Memeriksa pengurangan From pada kolom mutasi dan penerimaan To pada STOK AWAL. Saldo/kolom tujuan 0 saja bukan bukti movement gagal. Netto yang saling membatalkan, aktivitas lanjutan, dan input yang belum melewati jeda sinkronisasi tidak disimpulkan sebagai gagal.':'Riwayat movement atau snapshot sumber belum terverifikasi.'});
+ checks.push({key:'movement',label:'Dampak movement',ready:data.movementReady,checked:data.movementReady?movement.checked:undefined,skipped:movement.skipped,note:data.liveSheet?'Dampak setelah input memerlukan waktu pencatatan yang dapat diverifikasi. Pemeriksaan Qty nol dan From sama dengan To tetap berjalan.':data.movementReady?'Memeriksa pengurangan From pada kolom mutasi dan penerimaan To pada STOK AWAL. Saldo/kolom tujuan 0 saja bukan bukti movement gagal. Netto yang saling membatalkan, aktivitas lanjutan, dan input yang belum melewati jeda sinkronisasi tidak disimpulkan sebagai gagal.':'Riwayat movement atau snapshot sumber belum terverifikasi.'});
  checks.push({key:'outbound-location-inbound',label:'Pasangan SKU + From terhadap SKU + To masuk',ready:outboundLocationReady});
  checks.push({key:'outbound-from',label:'Lokasi From barang keluar',ready:!!data.outboundFromReady,checked:data.outboundFromReady?data.outboundFrom.length:undefined});
  return {...queryInventoryWarnings(warnings,options),summary:summarizeInventoryWarnings(warnings),categories:WARNING_CATEGORIES,partial:!!(data.unavailableSources.length||data.staleSources?.length),unavailableSources:data.unavailableSources,verification:data.verification,checks,checkedAt:new Date().toISOString(),businessDate:businessDateKey()};

@@ -16,7 +16,7 @@ const NUMBER_FIELDS = Object.freeze([
   ['STOK AKHIR', 'stok_akhir'],
 ]);
 
-async function parseValues(values, helpers) {
+async function parseValues(values, helpers, {inspection = false} = {}) {
   if (!Array.isArray(values) || !Array.isArray(values[0])) throw new SyncError('INVALID_HEADER', 'Header RPL tidak ditemukan');
   const indexes = new Map(values[0].map((header, index) => [normalizedHeader(header), index]));
   const missing = REQUIRED_HEADERS.filter(header => !indexes.has(header));
@@ -40,8 +40,9 @@ async function parseValues(values, helpers) {
     const errors = [];
     if (!row.sku) errors.push('SKU_REQUIRED');
     for (const [header, field] of NUMBER_FIELDS) if (!numbers[field].valid) errors.push(`INVALID_NUMBER:${header}`);
-    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); continue; }
-    row.source_hash = await helpers.buildSourceHash(row); rows.push(row);
+    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); if (!inspection) continue; }
+    if (!inspection) row.source_hash = await helpers.buildSourceHash(row);
+    rows.push(row);
   }
   return { rows, invalidRows, sourceKeys, sourceRowCount };
 }
@@ -66,4 +67,4 @@ export function syncRpl(env, dependencies = {}) {
   (logger?.log || console.log)(`[InventorySync:${SYNC_SOURCE}]\nsheetName: ${RPL_SHEET_NAME}\nrange: ${range}`);
   return service.sync(env, dependencies);
 }
-export function parseRplValues(values) { return parseValues(values, service); }
+export function parseRplValues(values, options) { return parseValues(values, service, options); }

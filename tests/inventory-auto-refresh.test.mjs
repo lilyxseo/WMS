@@ -49,9 +49,9 @@ test('external spreadsheet version updates reload transaction data preserving it
  const {context,calls}=visibleContext('barang-masuk');await context.refreshVisibleInventoryPage(['barangMasukVersion'],1);
  assert.equal(calls[1][0],'in');assert.equal(calls[1][1].page,3);assert.equal(calls[1][1].force,true);assert.equal(calls[1][1].background,true);assert.deepEqual(calls[2],['scroll','barang-masuk',77]);
 });
-test('dashboard and warning watcher refreshes use their working invalidation paths',async()=>{
+test('inventory version polling refreshes dashboard without starting a Warning Sheets scan',async()=>{
  const dashboard=visibleContext('dashboard');await dashboard.context.refreshVisibleInventoryPage(['barangMasukVersion'],1);assert.equal(dashboard.calls[0][0],'dashboard');
- const warning=visibleContext('anomaly');await warning.context.refreshVisibleInventoryPage(['warningVersion'],1);assert.equal(warning.calls[0][0],'warning');
+ const warning=visibleContext('anomaly');assert.equal(await warning.context.refreshVisibleInventoryPage(['warningVersion'],1),false);assert.equal(warning.calls.length,0);
  const unrelated=visibleContext('sheet-input');assert.equal(await unrelated.context.refreshVisibleInventoryPage(['barangMasukVersion'],1),false);assert.equal(unrelated.calls.length,0);
 });
 test('dashboard revalidation discards old fulfilled promises before fetching all sections',async()=>{

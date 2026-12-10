@@ -7,7 +7,7 @@ export const REQUIRED_HEADERS = Object.freeze(['TANGGAL', 'FROM', 'TO', 'SKU', '
 export const BARANG_KELUAR_SHEET_RANGE = `'${BARANG_KELUAR_SHEET_NAME}'!A:P`;
 export const BUSINESS_FIELDS = Object.freeze(['no_iseller', 'netsuite', 'keterangan_lainnya', 'status_lanjutan', 'lokasi_surat_jalan', 'no_iseller_awal', 'dokumen']);
 
-async function parseValues(values, helpers) {
+async function parseValues(values, helpers, {inspection = false} = {}) {
   if (!Array.isArray(values) || !Array.isArray(values[0])) throw new SyncError('INVALID_HEADER', 'Header Barang Keluar tidak ditemukan');
   // STATUS occurs twice: the first is the transaction status and the second is
   // the later business status. Preserve both positions rather than collapsing them.
@@ -29,7 +29,7 @@ async function parseValues(values, helpers) {
     const source_row_key = helpers.buildSourceRowKey(sourceRowNumber); sourceKeys.add(source_row_key);
     const qty = normalizeNumber(read('QTY')), tanggal = normalizeDate(read('TANGGAL'));
     const row = {
-      tanggal: tanggal.value, from_location: normalizeLocation(read('FROM')), to_location: normalizeLocation(read('TO')),
+      tanggal: tanggal.value, from_location: inspection ? String(read('FROM') ?? '').trim() : normalizeLocation(read('FROM')), to_location: normalizeLocation(read('TO')),
       sku: normalizeSku(read('SKU')), nama_barang: normalizeText(read('NAMABARANG')), qty: qty.value,
       status: normalizeText(read('STATUS')), pic: normalizeText(read('PIC')), keterangan: normalizeText(read('KETERANGAN')),
       no_iseller: normalizeText(read('NO ISELLER')), netsuite: normalizeText(read('NETSUITE')),
@@ -39,8 +39,9 @@ async function parseValues(values, helpers) {
       source_row_key, source_row_number: sourceRowNumber,
     };
     const errors = []; if (!row.sku) errors.push('SKU_REQUIRED'); if (!qty.valid) errors.push('INVALID_NUMBER:QTY'); if (!tanggal.valid) errors.push('INVALID_DATE:TANGGAL');
-    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); continue; }
-    row.source_hash = await helpers.buildSourceHash(row); rows.push(row);
+    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); if (!inspection) continue; }
+    if (!inspection) row.source_hash = await helpers.buildSourceHash(row);
+    rows.push(row);
   }
   return { rows, invalidRows, sourceKeys, sourceRowCount };
 }
@@ -55,4 +56,4 @@ export const buildSourceRowKey = service.buildSourceRowKey;
 export const buildSourceHash = service.buildSourceHash;
 export const fetchBarangKeluarValues = service.fetchValues;
 export const syncBarangKeluar = service.sync;
-export function parseBarangKeluarValues(values) { return parseValues(values, service); }
+export function parseBarangKeluarValues(values, options) { return parseValues(values, service, options); }

@@ -10,7 +10,7 @@ export const KARTU_STOK_SHEET_NAME = 'Kartu Stock';
 export const REQUIRED_HEADERS = Object.freeze(['LOKASI BULKY', 'SKU', 'NAMA BARANG', 'STOK AWAL', 'INTERNAL STOCK TRANSFER', 'REPLENISHMENT', 'PENGELUARAN', 'STOK AKHIR']);
 const FIELD_BY_HEADER = Object.freeze({ 'LOKASI BULKY': 'lokasi_bulky', SKU: 'sku', 'NAMA BARANG': 'nama_barang', 'STOK AWAL': 'stok_awal', 'INTERNAL STOCK TRANSFER': 'internal_stock_transfer', REPLENISHMENT: 'replenishment', PENGELUARAN: 'pengeluaran', 'STOK AKHIR': 'stok_akhir' });
 
-async function parseValues(values, helpers) {
+async function parseValues(values, helpers, {inspection = false} = {}) {
   if (!Array.isArray(values) || !Array.isArray(values[0])) throw new SyncError('INVALID_HEADER', 'Header Kartu Stok tidak ditemukan');
   const headerIndexes = new Map(values[0].map((header, index) => [normalizedHeader(header), index]));
   const missing = REQUIRED_HEADERS.filter(header => !headerIndexes.has(header));
@@ -25,8 +25,9 @@ async function parseValues(values, helpers) {
     const row = { lokasi_bulky: lokasi, sku, nama_barang: nama, source_row_key, source_row_number: sourceRowNumber }, errors = [];
     if (!sku) errors.push('SKU_REQUIRED');
     for (const header of REQUIRED_HEADERS.slice(3)) { const field = FIELD_BY_HEADER[header], value = normalizeNumber(read(header)); if (!value.valid) errors.push(`INVALID_NUMBER:${header}`); else row[field] = value.value; }
-    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); continue; }
-    row.source_hash = await helpers.buildSourceHash(row); rows.push(row);
+    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); if (!inspection) continue; }
+    if (!inspection) row.source_hash = await helpers.buildSourceHash(row);
+    rows.push(row);
   }
   return { rows, invalidRows, sourceKeys, sourceRowCount };
 }
@@ -39,4 +40,4 @@ export const buildSourceRowKey = service.buildSourceRowKey;
 export const buildSourceHash = service.buildSourceHash;
 export const fetchKartuStokValues = service.fetchValues;
 export const syncKartuStok = service.sync;
-export function parseKartuStokValues(values) { return parseValues(values, service); }
+export function parseKartuStokValues(values, options) { return parseValues(values, service, options); }

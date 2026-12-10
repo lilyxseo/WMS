@@ -67,7 +67,7 @@ function headerDebug(values, detected) {
   };
 }
 
-async function parseValues(values, helpers) {
+async function parseValues(values, helpers, {inspection = false} = {}) {
   if (!Array.isArray(values)) throw new SyncError('INVALID_HEADER', 'Header BULKY tidak ditemukan');
   const detected = detectHeaderRow(values);
   const debug = headerDebug(values, detected);
@@ -116,8 +116,9 @@ async function parseValues(values, helpers) {
     for (const [header, field] of [...NUMBER_FIELDS, ...OPTIONAL_FIELDS.filter(([, , normalize]) => normalize === normalizeNumber)]) {
       if (indexes.has(header) && !numbers[field].valid) errors.push(`INVALID_NUMBER:${HEADER_LABELS[header].toUpperCase()}`);
     }
-    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); continue; }
-    row.source_hash = await helpers.buildSourceHash(row); rows.push(row);
+    if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); if (!inspection) continue; }
+    if (!inspection) row.source_hash = await helpers.buildSourceHash(row);
+    rows.push(row);
   }
   return { rows, invalidRows, sourceKeys, sourceRowCount, optionalHeaders };
 }
@@ -159,4 +160,4 @@ export function syncBulky(env, dependencies = {}) {
   );
   return service.sync(env, dependencies);
 }
-export function parseBulkyValues(values) { return parseValues(values, service); }
+export function parseBulkyValues(values, options) { return parseValues(values, service, options); }

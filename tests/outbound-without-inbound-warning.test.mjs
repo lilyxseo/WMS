@@ -68,11 +68,13 @@ test('diagnostic is targeted, safe, and reports both sides from the production t
   assert.match(sql, /'warningShouldExist'/);
 });
 
-test('warning page uses the complete paginated backend with no browser-array rule', async () => {
+test('warning page reuses server findings for filters and pages', async () => {
   const source = await readFile(new URL('../assets/js/main.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /function buildAnomalyReport\(\)/);
-  const refresh = source.slice(source.indexOf('async function loadWarningPage'), source.indexOf('function scheduleAnomalySearch'));
-  assert.match(refresh, /fetch\(`\/api\/inventory-warnings\?/);
-  assert.match(refresh, /cache:'no-store'/);
-  assert.match(refresh, /payload\.rows/);
+  const scan = source.slice(source.indexOf('function loadFreshWarnings'), source.indexOf('function warningQuery'));
+  const render = source.slice(source.indexOf('async function loadWarningPage'), source.indexOf('function scheduleAnomalySearch'));
+  assert.match(scan, /fetch\('\/api\/inventory-warnings\?full=true'/);
+  assert.match(scan, /cache:'no-store'/);
+  assert.match(scan, /if\(scan.pending\)return scan.pending/);
+  assert.match(render, /queryInventoryWarnings\(payload.rows,warningQuery\(\)\)/);
+  assert.doesNotMatch(render, /fetch\(/);
 });
