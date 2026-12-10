@@ -1,6 +1,6 @@
 import {getRequestRole} from './_authz.js';
 import {loadSheetWarnings} from './_warning-sheets.js';
-import {consolidateOutboundWarnings,queryInventoryWarnings,summarizeInventoryWarnings} from './_inventory-warnings.js';
+import {consolidateOutboundWarnings,groupRepeatedWarnings,queryInventoryWarnings,summarizeInventoryWarnings} from './_inventory-warnings.js';
 
 const headers = {'Cache-Control':'private, no-store'};
 
@@ -11,7 +11,7 @@ export async function onRequestGet({request,env}) {
   try {
     const options = Object.fromEntries(new URL(request.url).searchParams);
     const result = await loadSheetWarnings(env,{full:true});
-    const rows = consolidateOutboundWarnings(result.rows);
+    const rows = groupRepeatedWarnings(consolidateOutboundWarnings(result.rows));
     return Response.json({
       ...result,...queryInventoryWarnings(rows,{...options,full:options.full === 'true'}),
       success:true,source:'google_sheets',summary:summarizeInventoryWarnings(rows),

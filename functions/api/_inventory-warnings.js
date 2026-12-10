@@ -140,6 +140,37 @@ export function consolidateOutboundWarnings(warnings){
  return warnings.filter((row,index)=>keys[index]===null||preferred.get(keys[index])===row);
 }
 
+export function groupRepeatedWarnings(warnings){
+ const groups=new Map(), result=[];
+ for(const row of warnings){
+  const sku=normalizeWarningSku(row.sku);
+  if(!sku||sku==='-'||!row.sourceRow){
+   result.push([row]);
+   continue;
+  }
+  const key=JSON.stringify([
+   row.category,row.severity,row.confidence,row.source,sku,
+   normalizeWarningName(row.namaBarang),normalizeWarningSku(row.location),row.issue,
+  ]);
+  const occurrences=groups.get(key);
+  if(occurrences){
+   occurrences.push(row);
+  }else{
+   const group=[row];
+   groups.set(key,group);
+   result.push(group);
+  }
+ }
+ return result.map(rows=>{
+  const [row]=rows;
+  if(rows.length===1)return row;
+  const occurrences=rows.map(({sourceRow,eventDate,evidence,deductionTrace})=>({
+   sourceRow,eventDate,evidence,deductionTrace,
+  }));
+  return {...row,occurrences};
+ });
+}
+
 export function summarizeInventoryWarnings(warnings){
  const byCategory=Object.fromEntries(Object.keys(WARNING_CATEGORIES).map(key=>[key,0]));
  const counts={high:0,medium:0,low:0};
