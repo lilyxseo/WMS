@@ -39,7 +39,16 @@ if(process.argv.includes('--inspect')){
  const existing=await sql("select decrypted_secret from vault.decrypted_secrets where name='wms_warning_snapshot_secret' limit 1"),secret=existing[0]?.decrypted_secret||randomBytes(32).toString('hex');
  if(!existing.length)await sql(`select vault.create_secret(${literal(secret)},'wms_warning_snapshot_secret')`);
  const endpoint=`https://${project}.supabase.co/functions/v1/warning-snapshot`;
- await sql(`do $$begin if not exists(select 1 from vault.secrets where name='wms_warning_snapshot_url') then perform vault.create_secret(${literal(endpoint)},'wms_warning_snapshot_url');end if;end$$`);
+ await sql(`do $$
+ declare endpoint_id uuid;
+ begin
+  select id into endpoint_id from vault.secrets where name='wms_warning_snapshot_url';
+  if endpoint_id is null then
+   perform vault.create_secret(${literal(endpoint)},'wms_warning_snapshot_url');
+  else
+   perform vault.update_secret(endpoint_id,new_secret := ${literal(endpoint)});
+  end if;
+ end$$`);
  const keys=await manage('/api-keys?reveal=true'),key=keys.find(item=>item.api_key?.startsWith('sb_secret_'))?.api_key;if(!key)throw Error('Snapshot data credential unavailable');
  await manage('/secrets',[{name:'WMS_WARNING_SNAPSHOT_SECRET',value:secret},{name:'WMS_WARNING_SNAPSHOT_DATA_KEY',value:key}]);
  console.log('Private snapshot schema and retention tests ready. No inventory data or notifications modified.');
