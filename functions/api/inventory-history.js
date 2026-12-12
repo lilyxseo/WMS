@@ -26,18 +26,29 @@ export async function handleInventoryHistory({request,env},{
  const page=Math.max(1,Math.min(100000,Number.parseInt(params.get('page'),10)||1));
  const query=(params.get('q')||'').trim().slice(0,120);
  const unavailable=message=>json({success:true,date:day,latestDate:today,revisionUnavailable:true,message,rows:[],total:0,page:1});
+ let stage='google_auth';
  try{
   const token=await getToken(env);
   const cutoff=Date.parse(day+'T00:00:00+07:00')+dayMs;
+  stage='revision_list';
   const revision=await findInventoryRevision(fetchFn,sheetId,token,cutoff);
   if(!revision)return unavailable('Tidak ada versi Google Sheets yang tersedia sampai akhir tanggal ini.');
+  stage='revision_download';
   const workbook=await downloadInventoryRevision(fetchFn,sheetId,revision.id,token);
+  stage='workbook_read';
   const result=await readWorkbook(workbook,{kind,query,page});
   if(!result)return unavailable('Tab atau header sumber tidak ditemukan pada versi spreadsheet ini.');
   return json({success:true,date:day,latestDate:today,revisionAt:revision.modifiedTime,page,...result});
  }catch(error){
   if(error instanceof RevisionUnavailable)return unavailable(error.message);
-  return json({success:false,message:'Versi lama spreadsheet belum dapat dibaca. Coba lagi.'},503);
+  const messages={
+   google_auth:'Koneksi akun Google WMS gagal. Coba lagi atau hubungi admin WMS.',
+   revision_list:'Google Drive belum berhasil memuat daftar versi spreadsheet. Coba lagi sebentar.',
+   revision_download:'Versi spreadsheet ditemukan, tetapi unduhannya gagal. Coba lagi sebentar.',
+   workbook_read:'Versi spreadsheet sudah diunduh, tetapi file XLSX-nya belum dapat dibaca.',
+  };
+  console.warn('[InventoryHistory] Revision read failed',{kind,stage,status:error?.status});
+  return json({success:false,code:stage,message:messages[stage]},503);
  }
 }
 export const onRequestGet=context=>handleInventoryHistory(context);

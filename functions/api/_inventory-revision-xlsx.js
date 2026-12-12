@@ -1,3 +1,5 @@
+import {SaxesParser} from '../../vendor/saxes/saxes.js';
+
 const maxEntryBytes=64*1024*1024;
 const textDecoder=new TextDecoder();
 const normalize=value=>String(value??'').trim().normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
@@ -46,7 +48,6 @@ function openArchive(buffer){
 async function scan(open,name,handlers,optional=false){
  const entry=open(name,optional);
  if(!entry)return;
- const {SaxesParser}=await import('../../vendor/saxes/saxes.js');
  const parser=new SaxesParser({xmlns:true}),decoder=new TextDecoder();
  parser.on('doctype',()=>{throw Error('Deklarasi XML revisi tidak didukung.');});
  for(const [event,handle] of Object.entries(handlers))parser.on(event,handle);

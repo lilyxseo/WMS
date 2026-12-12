@@ -1,3 +1,5 @@
+import {retryAudit} from './_audit-retry.js';
+
 const drive='https://www.googleapis.com/drive/v3/files/';
 const xlsx='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const maxBytes=12*1024*1024;
@@ -7,8 +9,18 @@ const allowedDownload=url=>url.protocol==='https:'&&!url.username&&!url.password
 
 export class RevisionUnavailable extends Error {}
 
+async function readResponse(fetchFn,url,options){
+ return retryAudit(async()=>{
+  const response=await fetchFn(url,options());
+  if([408,429].includes(response.status)||response.status>=500){
+   await response.body?.cancel().catch(()=>{});
+   throw Object.assign(Error('Google Drive belum dapat membaca histori versi.'),{status:response.status});
+  }
+  return response;
+ });
+}
 async function driveJson(fetchFn,url,token){
- const response=await fetchFn(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+ const response=await readResponse(fetchFn,url,()=>({headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'}));
  if(response.status===403||response.status===404)throw new RevisionUnavailable('Histori versi Google Drive tidak bisa diakses oleh akun WMS. Periksa izin spreadsheet dan cakupan OAuth Google Drive.');
  if(!response.ok)throw Error('Google Drive belum dapat membaca histori versi.');
  return response.json();
@@ -41,10 +53,10 @@ export async function downloadInventoryRevision(fetchFn,id,revision,token){
  let target=new URL(data.exportLinks[xlsx]),response;
  for(let hop=0;hop<=4;hop++){
   if(!allowedDownload(target))throw new RevisionUnavailable('Tautan ekspor versi Google Drive tidak didukung.');
-  response=await fetchFn(target.href,{
+  response=await readResponse(fetchFn,target.href,()=>({
    headers:downloadHosts.has(target.hostname)?{Authorization:`Bearer ${token}`}:undefined,
    redirect:'manual',signal:AbortSignal.timeout(20000)
-  });
+  }));
   if(![301,302,303,307,308].includes(response.status))break;
   const location=response.headers.get('location');
   await response.body?.cancel().catch(()=>{});
@@ -52,6 +64,10 @@ export async function downloadInventoryRevision(fetchFn,id,revision,token){
   target=new URL(location,target);
  }
  if(!response.ok||!response.body)throw new RevisionUnavailable('Versi spreadsheet ditemukan tetapi Google Drive belum mengizinkan unduhan.');
+ if(/^text\/html\b/i.test(response.headers.get('content-type')||'')){
+  await response.body.cancel().catch(()=>{});
+  throw new RevisionUnavailable('Google Drive mengembalikan halaman web saat mengunduh versi ini. Periksa akses ekspor XLSX akun WMS.');
+ }
  if(Number(response.headers.get('content-length'))>maxBytes){
   await response.body.cancel().catch(()=>{});
   throw new RevisionUnavailable('Ukuran revisi melebihi batas unduhan.');

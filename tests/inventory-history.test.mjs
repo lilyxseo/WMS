@@ -62,3 +62,38 @@ test('when an old revision cannot be exported the endpoint returns unavailable w
  assert.match(data.message,/ekspor XLSX/);
  assert.equal(urls.length,2);
 });
+
+test('temporary Drive failure is retried and the same historical revision is read',async()=>{
+ let lists=0, downloads=0;
+ const response=await handleInventoryHistory(context('?date=2026-11-25'),{
+  ...auth,fetchFn:async input=>{
+   const url=new URL(input);
+   if(url.pathname.endsWith('/revisions'))return ++lists===1
+    ? new Response(null,{status:429})
+    : Response.json({revisions:[{id:'old',modifiedTime:'2026-11-25T14:00:00Z'}]});
+   if(url.pathname.endsWith('/revisions/old'))return Response.json({exportLinks:{[xlsx]:'https://docs.google.com/export?revision=old'}});
+   assert.equal(url.searchParams.get('revision'),'old');
+   return ++downloads===1?new Response(null,{status:503}):new Response(new Uint8Array([1,2,3]));
+  },
+  readWorkbook:async()=>({rows:[{sku:'0012'}],total:1,sheet:'Kartu Stock'}),
+ });
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).rows[0].sku,'0012');
+ assert.equal(lists,2);
+ assert.equal(downloads,2);
+});
+
+test('HTML export is reported as an unavailable revision before attempting to parse XLSX',async()=>{
+ const response=await handleInventoryHistory(context('?date=2026-11-25'),{
+  ...auth,fetchFn:async input=>{
+   const url=new URL(input);
+   if(url.pathname.endsWith('/revisions'))return Response.json({revisions:[{id:'old',modifiedTime:'2026-11-25T14:00:00Z'}]});
+   if(url.pathname.endsWith('/revisions/old'))return Response.json({exportLinks:{[xlsx]:'https://docs.google.com/export?revision=old'}});
+   return new Response('<html>Sign in</html>',{headers:{'Content-Type':'text/html; charset=utf-8'}});
+  },
+  readWorkbook:async()=>assert.fail('HTML is not a workbook'),
+ });
+ const data=await response.json();
+ assert.equal(data.revisionUnavailable,true);
+ assert.match(data.message,/halaman web/);
+});
