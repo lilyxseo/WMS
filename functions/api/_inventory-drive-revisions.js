@@ -21,7 +21,18 @@ async function readResponse(fetchFn,url,options){
 }
 async function driveJson(fetchFn,url,token){
  const response=await readResponse(fetchFn,url,()=>({headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'}));
- if(response.status===403||response.status===404)throw new RevisionUnavailable('Histori versi Google Drive tidak bisa diakses oleh akun WMS. Periksa izin spreadsheet dan cakupan OAuth Google Drive.');
+ if(response.status===403){
+  const payload=await response.json().catch(()=>null);
+  const reasons=[...(payload?.error?.errors||[]),...(payload?.error?.details||[])].map(item=>item.reason);
+  if(reasons.includes('accessNotConfigured')||reasons.includes('SERVICE_DISABLED')){
+   throw new RevisionUnavailable('Google Drive API belum aktif pada proyek Google Cloud yang dipakai OAuth WMS. Administrator perlu mengaktifkannya untuk membaca riwayat.');
+  }
+  if(reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT')){
+   throw new RevisionUnavailable('Izin OAuth Google WMS belum mencakup Google Drive. Hubungkan ulang akun dengan izin Drive untuk membaca riwayat.');
+  }
+  throw new RevisionUnavailable('Akun Google WMS belum memiliki izin membaca daftar versi spreadsheet.');
+ }
+ if(response.status===404)throw new RevisionUnavailable('Spreadsheet atau versi ini tidak ditemukan oleh akun Google WMS.');
  if(!response.ok)throw Error('Google Drive belum dapat membaca histori versi.');
  return response.json();
 }

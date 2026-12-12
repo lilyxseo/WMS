@@ -97,3 +97,18 @@ test('HTML export is reported as an unavailable revision before attempting to pa
  assert.equal(data.revisionUnavailable,true);
  assert.match(data.message,/halaman web/);
 });
+
+test('history explains a disabled Google Drive API and avoids retrying a configuration error',async()=>{
+ let calls=0;
+ const response=await handleInventoryHistory(context('?date=2026-12-08'),{
+  ...auth,fetchFn:async()=>{
+   calls++;
+   return Response.json({error:{errors:[{reason:'accessNotConfigured'}]}},{status:403});
+  },
+ });
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.revisionUnavailable,true);
+ assert.match(data.message,/Google Drive API belum aktif/);
+ assert.equal(calls,1);
+});
