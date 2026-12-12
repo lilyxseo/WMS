@@ -26,3 +26,34 @@ jobs:
           node-version: '24'
       - run: npm ci
       - run: node --test tests/inventory-history.test.mjs tests/inventory-revision-xlsx.integration.mjs
+      - name: Verify production Drive revision listing
+        if: github.ref == 'refs/heads/main'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          const project = 'hexavlkerbgpirkpsfte';
+          const fail = label => { console.error('::error::' + label); process.exit(1); };
+          const keys = await fetch(`https://api.supabase.com/v1/projects/${project}/api-keys?reveal=true`, {
+            headers: { Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}` }, signal: AbortSignal.timeout(20000)
+          });
+          if (!keys.ok) fail(`Credential check failed (HTTP ${keys.status})`);
+          const key = (await keys.json()).find(item => item.api_key?.startsWith('sb_secret_'))?.api_key;
+          if (!key) fail('Server credential unavailable');
+          const auth = await fetch(`https://${project}.supabase.co/functions/v1/app-google-auth`, {
+            method: 'POST', headers: { apikey: key, 'X-WMS-Server-Key': key }, signal: AbortSignal.timeout(20000)
+          });
+          const token = (await auth.json()).access_token;
+          if (!auth.ok || !token) fail(`WMS Google authentication failed (HTTP ${auth.status})`);
+          const drive = new URL('https://www.googleapis.com/drive/v3/files/1fHt6hcDZ2VaLwtElz9CuASfEB7SByEX_VIMup0-EQfo/revisions');
+          drive.searchParams.set('fields', 'nextPageToken,revisions(id,modifiedTime)');
+          drive.searchParams.set('pageSize', '200');
+          const list = await fetch(drive, {headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(20000)});
+          const payload = await list.json().catch(()=>null);
+          if (!list.ok) {
+            const reason = payload?.error?.errors?.[0]?.reason || payload?.error?.status;
+            fail(`Google Drive revision listing returned HTTP ${list.status} (${/^[A-Za-z_]{1,45}$/.test(reason || '') ? reason : 'unknown'})`);
+          }
+          if (!Array.isArray(payload?.revisions)) fail('Google Drive returned no revision list');
+          console.log('Production WMS OAuth can list warehouse spreadsheet revisions.');
+          JS
