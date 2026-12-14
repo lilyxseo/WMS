@@ -1,7 +1,7 @@
 import {getRequestRole} from './_authz.js';
 import {getGoogleAccessToken} from './_google-auth.js';
 
-const spreadsheetId = '1GqeWq3lTXOxuaai2ZHRfGz8WWZyse0qFqiJEZEJokM';
+const spreadsheetId = '1GqeWq3ITXOxuaaui2ZHRfGz8WWZyse0qFqiJEZEJokM';
 const sheetId = 1279356815;
 const title = 'ORDERAN GT KST';
 const headers = ['TANGGAL REQUEST','SKU CODE','NAMA BARANG','QTY REQUEST','QTY REVISI','LOKASI RAK','CUSTOMER','NO ISELLER','NOTE','STATUS'];
@@ -42,7 +42,9 @@ export async function handleHistoryGt({request,env},{authorize=getRequestRole,ge
   const token=await getToken(env);
   const params=new URLSearchParams({ranges:`'${title}'!B:K`,fields:'sheets(properties(sheetId),merges,data(startRow,startColumn,rowData(values(formattedValue))))'});
   const response=await fetchFn(`https://sheets.googleapis.com/v4/spreadsheets/${id}?${params}`,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(20000)});
-  if(response.status===403||response.status===404)return json({success:false,message:'Akun Google WMS belum bisa membaca tab ORDERAN GT KST. Periksa akses spreadsheet.'},503);
+  if(response.status===403)return json({success:false,code:'HISTORY_GT_ACCESS_DENIED',message:'Google menolak akses WMS ke spreadsheet History GT. Periksa izin berbagi untuk akun Google WMS.'},503);
+  if(response.status===404)return json({success:false,code:'HISTORY_GT_WORKBOOK_NOT_FOUND',message:'Spreadsheet History GT tidak ditemukan oleh akun Google WMS. Periksa tautan spreadsheet dan izin berbagi.'},503);
+  if(response.status===400)return json({success:false,code:'HISTORY_GT_RANGE_INVALID',message:'Tab ORDERAN GT KST atau rentang kolom B:K tidak dapat dibaca. Periksa nama tab.'},503);
   if(!response.ok)throw Error('Google Sheets gagal membaca tab ORDERAN GT KST.');
   const book=await response.json();
   const sheet=book.sheets?.find(item=>item.properties?.sheetId===sheetId);
