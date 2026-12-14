@@ -43,7 +43,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&amp;display=swap" />
   <script defer src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
-  <link rel="stylesheet" href="/assets/css/style.css?v=__APP_VERSION__&amp;nav=2" />
+  <link rel="stylesheet" href="/assets/css/style.css?v=__APP_VERSION__&amp;nav=2&amp;historygt=1" />
   <link rel="stylesheet" href="/assets/css/accent-colors.css?v=__APP_VERSION__" />
   <link rel="stylesheet" href="/assets/css/stock-entry.css?v=__APP_VERSION__" />
   <link rel="stylesheet" href="/assets/css/settings.css?v=__APP_VERSION__" />
@@ -268,6 +268,7 @@
             <button class="side-link nav-item submenu-item" data-page="search" data-route="/search" title="Cari SKU"><i data-lucide="search"></i><span>Cari SKU</span></button>
             <button class="side-link nav-item submenu-item" data-page="advance-search" data-route="/advance-search" title="Advance Search"><i data-lucide="list-filter"></i><span>Advance Search</span></button>
             <button class="side-link nav-item submenu-item" data-page="orderan-gt" data-route="/orderan-gt" title="Orderan GT"><i data-lucide="clipboard-list"></i><span>Orderan GT</span></button>
+            <button class="side-link nav-item submenu-item" data-page="history-gt" data-route="/history-gt" title="History GT"><i data-lucide="history"></i><span>History GT</span></button>
             <button class="side-link nav-item submenu-item" data-page="sheet-input" data-route="/sheet-input" title="Form Input"><i data-lucide="table-2"></i><span>Form Input</span></button>
             <button class="side-link nav-item submenu-item" data-page="barang-masuk" data-route="/barang-masuk" title="Barang Masuk"><i data-lucide="package-plus"></i><span>Barang Masuk</span></button>
             <button class="side-link nav-item submenu-item" data-page="barang-keluar" data-route="/barang-keluar" title="Barang Keluar"><i data-lucide="package-plus"></i><span>Barang Keluar</span></button>
@@ -373,6 +374,7 @@
     </section>
     <section id="page-riwayat-gudang" class="page hidden"><div id="inventoryHistoryApp"></div></section>
     <section id="page-orderan-gt" class="page hidden"><div id="orderanGtApp"></div></section>
+    <section id="page-history-gt" class="page hidden"><div id="historyGtApp"></div></section>
     <section id="page-advance-search" class="panel page hidden"><h3 class="page-title">Advance Search</h3><div id="advanceSearchApp"></div></section>
     <section id="page-search" class="panel page hidden"><h3 class="page-title">Cari Data <span class="subtitle"></span></h3><div class="search-layout"><div class="search-bar search-bar-with-scan"><input id="searchInput" class="search-lg" placeholder="Cari SKU, nama barang, atau lokasi..."/><button id="btnScanSku" class="icon-btn scan-barcode-btn" type="button" aria-label="Scan barcode" title="Scan barcode"><i data-lucide="scan-line"></i></button></div><div class="toolbar search-toolbar"><div id="filterRow" class="chip-group"></div><button id="clearSearchHistory" class="btn-ghost" type="button">Clear History</button></div><div id="quickResultCard"></div><div id="recentSearch"></div></div><div id="status" class="subtitle"></div><div id="results" style="margin-top:10px"></div></section>
     <div id="scannerModal" class="scanner-modal" hidden>
@@ -510,6 +512,6 @@
 
 <div id="confirmModalRoot" class="confirm-modal-root" aria-hidden="true"></div>
 <div id="toast" class="toast"></div>
-<script type="module" src="/assets/js/main.js?v=__APP_VERSION__&amp;history=3&amp;auth=google2&amp;search=2&amp;gt=4&amp;grid=2&amp;asset=4"></script>
+<script type="module" src="/assets/js/main.js?v=__APP_VERSION__&amp;history=3&amp;auth=google2&amp;search=2&amp;gt=5&amp;grid=2&amp;asset=4"></script>
 </body>
 </html>

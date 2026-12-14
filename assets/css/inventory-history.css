@@ -111,3 +111,17 @@
   .inventory-history-table td:is([data-field="name"],[data-field="note"]) { grid-column: 1 / -1; }
   .inventory-history-table td::before { content: attr(data-label); font-size: 10px; color: var(--muted); }
 }
+
+#page-history-gt { min-width: 0; }
+#historyGtApp [hidden] { display: none; }
+#historyGtApp .inventory-history-controls {
+  grid-template-columns: minmax(0,1fr) minmax(110px,160px) auto;
+  margin-bottom: 14px;
+}
+#historyGtApp .inventory-history-controls select { min-height: 44px; width: 100%; }
+#historyGtApp .inventory-history-table table { min-width: 960px; }
+@media (max-width: 600px) {
+  #historyGtApp .inventory-history-controls { grid-template-columns: minmax(0,1fr) auto; }
+  #historyGtApp .inventory-history-controls label:first-child { grid-column: 1 / -1; }
+  #historyGtApp .inventory-history-table table { min-width: 0; }
+}
