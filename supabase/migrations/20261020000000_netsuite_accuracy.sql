@@ -34,11 +34,16 @@ returns jsonb language sql stable security invoker set search_path=public,pg_tem
   select 'netsuite',case when count(*) filter(where source_row_key is null or source_hash is null)>0 then null else encode(sha256(convert_to('['||coalesce(string_agg('['||to_json(source_row_key)::text||','||to_json(source_hash)::text||']',',' order by source_row_number,id),'')||']','UTF8')),'hex') end from public.netsuite
  ), readiness as (
   select count(*)=2 and coalesce(bool_and(coalesce(last_success_at is not null and source_version is not null and source_version=proofs.version,false)),false) as ready from sources join proofs using(source)
+ ), kartu_rows as (
+  select upper(btrim(sku)) as sku_key,sku,nama_barang,stok_akhir,
+   nullif(upper(btrim(lokasi_bulky)),'') as lokasi,
+   sum(stok_akhir) over(partition by upper(btrim(sku)),nullif(upper(btrim(lokasi_bulky)),'')) as stok_lokasi
+  from public.inventory_kartu_stok where nullif(btrim(sku),'') is not null
  ), kartu as (
-  select upper(btrim(sku)) as key,min(btrim(sku)) as sku,max(nama_barang) as nama,
+  select sku_key as key,min(btrim(sku)) as sku,max(nama_barang) as nama,
    case when bool_and(stok_akhir is not null) then sum(stok_akhir) end as stock,
-   string_agg(distinct nullif(btrim(lokasi_bulky),''),', ' order by nullif(btrim(lokasi_bulky),'')) as lokasi
-  from public.inventory_kartu_stok where nullif(btrim(sku),'') is not null group by upper(btrim(sku))
+   string_agg(distinct lokasi,', ' order by lokasi) filter(where stok_lokasi>0) as lokasi
+  from kartu_rows group by sku_key
  ), ns as (
   select upper(btrim(sku)) as key,min(btrim(sku)) as sku,max(nama_barang) as nama,
    case when bool_and(saldo_akhir is not null) then sum(saldo_akhir) end as stock

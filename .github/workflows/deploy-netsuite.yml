@@ -7,6 +7,11 @@ on:
       - 'scripts/deploy-netsuite.mjs'
       - '.github/workflows/deploy-netsuite.yml'
   workflow_dispatch:
+    inputs:
+      full:
+        description: Also prepare the NetSuite source and configure its sync schedule
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -25,15 +30,15 @@ jobs:
         continue-on-error: true
         name: Inspect deployed schema or apply migration
         env:
-          SUPABASE_PROJECT_REF: udullprykzdskrxmbbkj
+          SUPABASE_PROJECT_REF: hexavlkerbgpirkpsfte
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: node scripts/deploy-netsuite.mjs ${{ github.ref != 'refs/heads/main' && '--inspect' || '' }}
+        run: node scripts/deploy-netsuite.mjs ${{ github.ref != 'refs/heads/main' && '--inspect' || (inputs.full && '--full' || '--accuracy-only') }}
       - name: 'Source checks: ${{ steps.schema.outputs.source_checks }}'
         if: github.ref != 'refs/heads/main'
         run: echo 'Schema inspection completed.'
       - name: 'NetSuite deployment: ${{ steps.schema.outputs.health }}'
         if: github.ref == 'refs/heads/main'
-        run: echo 'NetSuite schema, first synchronization and schedule verified.'
+        run: echo 'NetSuite stock accuracy query deployed.'
       - name: 'Deployment state: ${{ steps.schema.outputs.deployment_state }}'
         if: always() && github.ref != 'refs/heads/main'
         run: echo 'Nonsecret deployment diagnostic.'
