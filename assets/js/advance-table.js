@@ -60,7 +60,10 @@ function columnLayout(column,rows){
 }
 export function advanceTable(rows,options={}){
  if(!rows.length)return '<div class="advance-empty-state">Tidak ada data untuk SKU ini.</div>';
- const groups=orderedGroups(columnGroups(rows),options.alignReject,options.balikanCheckbox),columns=groups.map(group=>group.column);
+ const sourceGroups=columnGroups(rows);
+ // The Detail SKU endpoint already presents its fields in display order.
+ const groups=options.skuDetail?sourceGroups:orderedGroups(sourceGroups,options.alignReject,options.balikanCheckbox);
+ const columns=groups.map(group=>group.column);
  const label=column=>(options.balikanCheckbox?balikanColumns.get(family(column)):null)||labels[normal(column)]||column;
  if(!columns.length)return '<div class="advance-empty-state">Tidak ada kolom data untuk ditampilkan.</div>';
  const projected=rows.map(row=>Object.fromEntries(groups.map(group=>[group.column,columnValue(row,group.keys)]))),layout=columns.map(column=>columnLayout(column,projected)),width=layout.reduce((sum,column)=>sum+column.width,0);
