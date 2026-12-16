@@ -3,7 +3,7 @@ import {retryAudit} from './_audit-retry.js';
 const drive='https://www.googleapis.com/drive/v3/files/';
 const xlsx='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const maxBytes=12*1024*1024;
-const downloadHosts=new Set(['docs.google.com','drive.google.com','sheets.googleapis.com','www.googleapis.com','content.googleapis.com']);
+const downloadHosts=new Set(['docs.google.com','drive.google.com','sheets.googleapis.com','www.googleapis.com','content.googleapis.com','drive.usercontent.google.com']);
 const allowedDownload=url=>url.protocol==='https:'&&!url.username&&!url.password&&!url.port
  &&(downloadHosts.has(url.hostname)||url.hostname.endsWith('.googleusercontent.com'));
 
@@ -51,7 +51,7 @@ async function fetchDriveMetadata(fetchFn,url,token){
   await response.body?.cancel().catch(()=>{});
   if(!next||hop>=2)throw Object.assign(Error('Redirect metadata Drive tidak dapat diselesaikan.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
   target=new URL(next,target);
-  if(target.protocol!=='https:'||target.port||target.username||target.password||!driveApiHosts.has(target.hostname)||!target.pathname.startsWith('/drive/v3/files/')){
+  if(target.protocol!=='https:'||target.port||target.username||target.password||!driveApiHosts.has(target.hostname)||!/^\/drive\/v3\/(files|operations)\//.test(target.pathname)){
    throw Object.assign(Error('Redirect metadata Drive tidak didukung.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
   }
   response=await request(target);
@@ -101,12 +101,40 @@ export async function findInventoryRevision(fetchFn,id,token,cutoff){
  throw new RevisionUnavailable('Daftar versi terlalu panjang untuk memastikan versi yang sesuai.');
 }
 
-export async function downloadInventoryRevision(fetchFn,id,revision,token){
+async function requestRevisionExport(fetchFn,id,revision,token,pause){
+ const url=new URL(drive+encodeURIComponent(id)+'/download');
+ url.searchParams.set('mimeType',xlsx);
+ url.searchParams.set('revisionId',revision);
+ const response=await fetchFn(url.href,{
+  method:'POST',headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(15000),
+ });
+ if(!response.ok)throw await driveFailure(response);
+ let operation=await response.json();
+ for(const delay of [1000,2000,4000]){
+  if(operation?.done||operation?.error)break;
+  const name=String(operation?.name||'').replace(/^operations\//,'');
+  if(!/^[\w.-]{1,300}$/.test(name)||name==='.'||name==='..'){
+   throw new RevisionUnavailable('Google Drive tidak mengirim ID pemrosesan ekspor yang valid.');
+  }
+  await pause(delay);
+  operation=await driveJson(fetchFn,'https://www.googleapis.com/drive/v3/operations/'+encodeURIComponent(name),token);
+ }
+ if(operation?.error)throw Object.assign(Error('Google Drive gagal menyiapkan ekspor versi.'),{
+  reason:'DRIVE_REVISION_EXPORT_FAILED',googleStatus:safeCode(operation.error.status),
+ });
+ if(!operation?.done)throw new RevisionUnavailable('Google Drive masih memproses ekspor versi ini. Coba lagi sebentar.');
+ if(typeof operation.response?.downloadUri!=='string'||!operation.response.downloadUri){
+  throw new RevisionUnavailable('Google Drive tidak mengirim tautan unduhan untuk versi spreadsheet ini.');
+ }
+ return operation.response.downloadUri;
+}
+
+export async function downloadInventoryRevision(fetchFn,id,revision,token,{pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
  const url=new URL(drive+encodeURIComponent(id)+'/revisions/'+encodeURIComponent(revision));
  url.searchParams.set('fields','id,exportLinks');
  const data=await driveJson(fetchFn,url.href,token);
- if(!data.exportLinks?.[xlsx])throw new RevisionUnavailable('Google Drive tidak menyediakan ekspor XLSX untuk versi spreadsheet ini.');
- let target=new URL(data.exportLinks[xlsx]),response;
+ const downloadUri=data.exportLinks?.[xlsx]||await requestRevisionExport(fetchFn,id,revision,token,pause);
+ let target=new URL(downloadUri),response;
  for(let hop=0;hop<=4;hop++){
   if(!allowedDownload(target))throw new RevisionUnavailable('Tautan ekspor versi Google Drive tidak didukung.');
   response=await readResponse(fetchFn,target.href,()=>({

@@ -59,8 +59,8 @@ test('when an old revision cannot be exported the endpoint returns unavailable w
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.revisionUnavailable,true);
- assert.match(data.message,/ekspor XLSX/);
- assert.equal(urls.length,2);
+ assert.match(data.message,/ID pemrosesan ekspor/);
+ assert.deepEqual(urls.map(path=>path.split('/').at(-1)),['revisions','old','download']);
 });
 
 test('temporary Drive failure is retried and the same historical revision is read',async()=>{
@@ -111,4 +111,28 @@ test('history explains a disabled Google Drive API and avoids retrying a configu
  assert.equal(data.revisionUnavailable,true);
  assert.match(data.message,/Google Drive API belum aktif/);
  assert.equal(calls,1);
+});
+
+test('revision export requests XLSX for the selected revision when exportLinks is empty',async()=>{
+ const {downloadInventoryRevision}=await import('../functions/api/_inventory-drive-revisions.js');
+ const requests=[],delays=[];
+ const result=await downloadInventoryRevision(async(input,options)=>{
+  const url=new URL(input);
+  requests.push(url.pathname);
+  if(url.pathname.endsWith('/revisions/old'))return Response.json({id:'old'});
+  if(url.pathname.endsWith('/download')){
+   assert.equal(options.method,'POST');
+   assert.equal(url.searchParams.get('revisionId'),'old');
+   assert.equal(url.searchParams.get('mimeType'),xlsx);
+   return Response.json({name:'operation-id'});
+  }
+  if(url.pathname.endsWith('/operations/operation-id'))return Response.json({
+   done:true,response:{downloadUri:'https://drive.usercontent.google.com/export'},
+  });
+  if(url.pathname==='/export')return new Response(new Uint8Array([1,2,3]));
+  assert.fail('Unexpected Drive request');
+ },'sheet','old','token',{pause:async delay=>delays.push(delay)});
+ assert.deepEqual([...new Uint8Array(result)],[1,2,3]);
+ assert.deepEqual(requests,['/drive/v3/files/sheet/revisions/old','/drive/v3/files/sheet/download','/drive/v3/operations/operation-id','/export']);
+ assert.deepEqual(delays,[1000]);
 });
