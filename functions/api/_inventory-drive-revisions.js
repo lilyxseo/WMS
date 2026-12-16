@@ -9,6 +9,17 @@ const allowedDownload=url=>url.protocol==='https:'&&!url.username&&!url.password
 
 export class RevisionUnavailable extends Error {}
 
+const safeCode=value=>typeof value==='string'&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value)?value:undefined;
+
+async function driveFailure(response) {
+ const payload=await response.json().catch(()=>null),error=payload?.error;
+ const details=[...(Array.isArray(error?.errors)?error.errors:[]),...(Array.isArray(error?.details)?error.details:[])];
+ const reasons=details.map(item=>safeCode(item?.reason)).filter(Boolean);
+ return Object.assign(Error('Google Drive belum dapat membaca histori versi.'),{
+  status:response.status,googleStatus:safeCode(error?.status),reason:reasons[0],reasons,
+ });
+}
+
 async function readResponse(fetchFn,url,options){
  return retryAudit(async()=>{
   const response=await fetchFn(url,options());
@@ -20,10 +31,15 @@ async function readResponse(fetchFn,url,options){
  });
 }
 async function driveJson(fetchFn,url,token){
- const response=await readResponse(fetchFn,url,()=>({headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'}));
+ const response=await retryAudit(async()=>{
+  const result=await fetchFn(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+  if([408,429].includes(result.status)||result.status>=500)throw await driveFailure(result);
+  return result;
+ });
+ if(response.status===401)throw new RevisionUnavailable('Google Drive menolak token akun WMS. Administrator perlu memeriksa koneksi OAuth Google WMS.');
  if(response.status===403){
-  const payload=await response.json().catch(()=>null);
-  const reasons=[...(payload?.error?.errors||[]),...(payload?.error?.details||[])].map(item=>item.reason);
+  const failure=await driveFailure(response),{reasons}=failure;
+  if(reasons.some(reason=>['rateLimitExceeded','userRateLimitExceeded','quotaExceeded'].includes(reason)))throw failure;
   if(reasons.includes('accessNotConfigured')||reasons.includes('SERVICE_DISABLED')){
    throw new RevisionUnavailable('Google Drive API belum aktif pada proyek Google Cloud yang dipakai OAuth WMS. Administrator perlu mengaktifkannya untuk membaca riwayat.');
   }
@@ -33,8 +49,8 @@ async function driveJson(fetchFn,url,token){
   throw new RevisionUnavailable('Akun Google WMS belum memiliki izin membaca daftar versi spreadsheet.');
  }
  if(response.status===404)throw new RevisionUnavailable('Spreadsheet atau versi ini tidak ditemukan oleh akun Google WMS.');
- if(!response.ok)throw Error('Google Drive belum dapat membaca histori versi.');
- return response.json();
+ if(!response.ok)throw await driveFailure(response);
+ try{return await response.json();}catch{throw Object.assign(Error('Respons daftar revisi bukan JSON valid.'),{status:response.status,reason:'INVALID_JSON'});}
 }
 
 export async function findInventoryRevision(fetchFn,id,token,cutoff){
