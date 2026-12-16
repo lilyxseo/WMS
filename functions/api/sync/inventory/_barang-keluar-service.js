@@ -40,6 +40,7 @@ async function parseValues(values, helpers, {inspection = false} = {}) {
     };
     const errors = []; if (!row.sku) errors.push('SKU_REQUIRED'); if (!qty.valid) errors.push('INVALID_NUMBER:QTY'); if (!tanggal.valid) errors.push('INVALID_DATE:TANGGAL');
     if (errors.length) { invalidRows.push({ sourceRowNumber, sourceRowKey: source_row_key, errors }); if (!inspection) continue; }
+    if (inspection && !qty.valid) row.invalidQtyValue = read('QTY');
     if (!inspection) row.source_hash = await helpers.buildSourceHash(row);
     rows.push(row);
   }

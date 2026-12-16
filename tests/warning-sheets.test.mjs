@@ -30,12 +30,14 @@ test('Warning calculates fresh findings from the five Sheets and rejects incompl
       'Kartu Stock':[stockHeaders,['A01-1','A','Item A',1,0,0,4,closing],['A02-1','','No SKU',1,0,0,0,1]],
       'stok retail':[rplHeaders],
       'stok bulky':[bulkyHeaders],
-      'Barang Masuk':[inHeaders],
+      'Barang Masuk':[inHeaders,['12/31/2025','UPDATE STOCK','RUANG TR 1','682200006771','Battery','f','Barang Masuk']],
       [BARANG_KELUAR_SHEET_NAME]:[
         [...outHeaders,'STATUS'],
         outboundRow('12/09/2026','MASIH DI INBOUND'),
         outboundRow('12/10/2026','MASIH DI INBOUND'),
         outboundRow('12/08/2026','B01-1'),
+        ['12/09/2026','B01-1','STORE','BADQTY','Item','abc'],
+        ['12/09/2026','B01-1','STORE','EMPTYQTY','Item',''],
       ],
     };
     assert.ok(sheets[tab],tab);
@@ -49,6 +51,10 @@ test('Warning calculates fresh findings from the five Sheets and rejects incompl
   assert.equal(initial.summary.byCategory.NEGATIVE_STOCK,1);
   assert.equal(initial.summary.byCategory.EMPTY_SKU,1);
   assert.equal(reads.length,5);
+  assert.equal(initial.summary.byCategory.INVALID_TRANSACTION_QTY,2);
+  const invalid = initial.rows.filter(row => row.category === 'INVALID_TRANSACTION_QTY');
+  assert.deepEqual(invalid.map(row => row.sku),['682200006771','BADQTY']);
+  assert.match(invalid[0].evidence,/Barang Masuk baris 2.*"f"/);
 
   const outbound = initial.rows.filter(row => row.category === 'OUTBOUND_UNKNOWN_STOCK_LOCATION');
   assert.equal(initial.summary.byCategory.OUTBOUND_UNKNOWN_STOCK_LOCATION,2);

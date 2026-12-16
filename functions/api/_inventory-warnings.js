@@ -6,6 +6,7 @@ import {normalizeTransactionDate} from './_transaction-read.js';
 import {loadWarningData} from './_warning-data.js';
 import {movementImpactFindings} from './_movement-warning.js';
 export const WARNING_CATEGORIES=Object.freeze({
+ INVALID_TRANSACTION_QTY:'Qty Transaksi Tidak Valid',
  OUTBOUND_UNKNOWN_STOCK_LOCATION:'Pengeluaran dari Lokasi SKU Belum Tercatat',OUTBOUND_LOCATION_WITHOUT_INBOUND:'SKU + From Tanpa Riwayat Masuk',INVALID_OUTBOUND_FROM:'Lokasi From Tidak Valid',NEGATIVE_STOCK:'Saldo Negatif',STOCK_BALANCE_MISMATCH:'Rumus Saldo Tidak Sesuai',
  EMPTY_SKU:'SKU Kosong',EMPTY_NAME:'Nama Barang Kosong',EMPTY_LOCATION:'Lokasi Stok Kosong',
  NAME_MISMATCH:'Nama Berbeda pada SKU Sama',SAME_NAME_DIFFERENT_SKU:'Nama Sama, SKU Berbeda',ACCURACY_MISMATCH:'Selisih Data Referensi',
@@ -191,6 +192,16 @@ export async function loadInventoryWarnings(env,options={}){
 export function evaluateInventoryWarnings(data,options={}){
  const allStockReady=data.verification.filter(item=>['kartu_stok','rpl','bulky'].includes(item.source)).every(item=>item.ready);
  const warnings=attachNegativeStockTraces(buildInventoryWarnings(data.rows,{allowCrossSource:allStockReady}),data.negativeContext,{ready:data.negativeContextReady});if(data.outboundFromReady)warnings.push(...outboundFromWarnings(data.outboundFrom));
+ for(const [key,source] of [['barangMasuk','Barang Masuk'],['barangKeluar','Barang Keluar']]){
+  for(const row of data.rows[key]||[]){
+   if(!Object.hasOwn(row,'invalidQtyValue'))continue;
+   const cell=JSON.stringify(String(row.invalidQtyValue));
+   warnings.push(warning('INVALID_TRANSACTION_QTY','High',source,row,
+    `Qty ${cell} tidak berupa angka.`,
+    `${source} baris ${row.source_row_number} • tanggal ${row.tanggal||'-'} • Qty: ${cell}.`,
+    'Periksa jumlah pada dokumen transaksi, lalu isi Qty dengan angka di Google Sheets.'));
+  }
+ }
  const outboundLocationReady=!!data.outboundFromReady&&data.verification.some(item=>item.source==='barang_masuk'&&item.ready);
  if(outboundLocationReady)warnings.push(...outboundLocationWarnings(data.outboundFrom));
  if(outboundLocationReady&&allStockReady)warnings.push(...outboundUnknownStockLocationWarnings(data.outboundFrom));
