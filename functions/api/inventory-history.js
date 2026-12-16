@@ -47,7 +47,7 @@ export async function handleInventoryHistory({request,env},{
    revision_download:'Versi spreadsheet ditemukan, tetapi unduhannya gagal. Coba lagi sebentar.',
    workbook_read:'Versi spreadsheet sudah diunduh, tetapi file XLSX-nya belum dapat dibaca.',
   };
-  console.warn('[InventoryHistory] Revision read failed',{kind,stage,status:error?.status,googleStatus:error?.googleStatus,reason:error?.reason,errorType:error?.name});
+  console.log('[InventoryHistory] Revision read failed',{kind,stage,status:error?.status,googleStatus:error?.googleStatus,reason:error?.reason,errorType:error?.name});
   return json({success:false,code:stage,message:messages[stage]},503);
  }
 }

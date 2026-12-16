@@ -96,6 +96,7 @@ export function mountInventoryHistory(root,{read}){
       if(!request.signal.aborted)render(data);
     }catch(error){
       if(!request.signal.aborted){
+        console.log('[InventoryHistory] Gagal memuat riwayat',{kind,date:params.get('date')||'latest',page,errorType:error?.name,message:error?.message});
         el('status').textContent=error.message||'Gagal memuat riwayat gudang.';
         const retry=document.createElement('button');
         retry.type='button';

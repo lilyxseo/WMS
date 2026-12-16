@@ -30,9 +30,38 @@ async function readResponse(fetchFn,url,options){
   return response;
  });
 }
+const driveApiHosts=new Set(['www.googleapis.com','drive.googleapis.com']);
+
+async function fetchDriveMetadata(fetchFn,url,token){
+ const request=target=>fetchFn(target.href,{
+  headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'manual',
+ });
+ let target=new URL(url),response;
+ try{
+  response=await request(target);
+ }catch(error){
+  if(!(error instanceof TypeError))throw error;
+  target.hostname='drive.googleapis.com';
+  try{response=await request(target);}catch(fallbackError){
+   throw Object.assign(fallbackError,{reason:'DRIVE_METADATA_FETCH_FAILED'});
+  }
+ }
+ for(let hop=0;[301,302,303,307,308].includes(response.status);hop++){
+  const next=response.headers.get('location');
+  await response.body?.cancel().catch(()=>{});
+  if(!next||hop>=2)throw Object.assign(Error('Redirect metadata Drive tidak dapat diselesaikan.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
+  target=new URL(next,target);
+  if(target.protocol!=='https:'||target.port||target.username||target.password||!driveApiHosts.has(target.hostname)||!target.pathname.startsWith('/drive/v3/files/')){
+   throw Object.assign(Error('Redirect metadata Drive tidak didukung.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
+  }
+  response=await request(target);
+ }
+ return response;
+}
+
 async function driveJson(fetchFn,url,token){
  const response=await retryAudit(async()=>{
-  const result=await fetchFn(url,{headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'error'});
+  const result=await fetchDriveMetadata(fetchFn,url,token);
   if([408,429].includes(result.status)||result.status>=500)throw await driveFailure(result);
   return result;
  });
