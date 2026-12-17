@@ -136,3 +136,24 @@ test('revision export requests XLSX for the selected revision when exportLinks i
  assert.deepEqual(requests,['/drive/v3/files/sheet/revisions/old','/drive/v3/files/sheet/download','/drive/v3/operations/operation-id','/export']);
  assert.deepEqual(delays,[1000]);
 });
+
+test('revision export follows a Google API 307 while preserving POST',async()=>{
+ const {downloadInventoryRevision}=await import('../functions/api/_inventory-drive-revisions.js');
+ const bytes=await downloadInventoryRevision(async(input,{method,redirect})=>{
+  const url=new URL(input);
+  if(url.pathname.endsWith('/revisions/old'))return Response.json({id:'old'});
+  if(url.pathname.endsWith('/download')){
+   assert.equal(method,'POST');
+   assert.equal(redirect,'manual');
+   assert.equal(url.searchParams.get('revisionId'),'old');
+   if(url.hostname==='www.googleapis.com'){
+    url.hostname='drive.googleapis.com';
+    return new Response(null,{status:307,headers:{location:url.href}});
+   }
+   return Response.json({done:true,response:{downloadUri:'https://docs.google.com/export'}});
+  }
+  assert.equal(url.pathname,'/export');
+  return new Response(new Uint8Array([1,2,3]));
+ },'sheet','old','token');
+ assert.deepEqual([...new Uint8Array(bytes)],[1,2,3]);
+});

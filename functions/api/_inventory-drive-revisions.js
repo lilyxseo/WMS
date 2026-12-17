@@ -32,9 +32,9 @@ async function readResponse(fetchFn,url,options){
 }
 const driveApiHosts=new Set(['www.googleapis.com','drive.googleapis.com']);
 
-async function fetchDriveMetadata(fetchFn,url,token){
+async function fetchDriveMetadata(fetchFn,url,token,method='GET'){
  const request=target=>fetchFn(target.href,{
-  headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(15000),redirect:'manual',
+  method,headers:{Authorization:`Bearer ${token}`,Accept:'application/json'},signal:AbortSignal.timeout(15000),redirect:'manual',
  });
  let target=new URL(url),response;
  try{
@@ -49,7 +49,7 @@ async function fetchDriveMetadata(fetchFn,url,token){
  for(let hop=0;[301,302,303,307,308].includes(response.status);hop++){
   const next=response.headers.get('location');
   await response.body?.cancel().catch(()=>{});
-  if(!next||hop>=2)throw Object.assign(Error('Redirect metadata Drive tidak dapat diselesaikan.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
+  if(!next||hop>=2||(method==='POST'&&![307,308].includes(response.status)))throw Object.assign(Error('Redirect metadata Drive tidak dapat diselesaikan.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
   target=new URL(next,target);
   if(target.protocol!=='https:'||target.port||target.username||target.password||!driveApiHosts.has(target.hostname)||!/^\/drive\/v3\/(files|operations)\//.test(target.pathname)){
    throw Object.assign(Error('Redirect metadata Drive tidak didukung.'),{status:response.status,reason:'DRIVE_METADATA_REDIRECT'});
@@ -105,9 +105,7 @@ async function requestRevisionExport(fetchFn,id,revision,token,pause){
  const url=new URL(drive+encodeURIComponent(id)+'/download');
  url.searchParams.set('mimeType',xlsx);
  url.searchParams.set('revisionId',revision);
- const response=await fetchFn(url.href,{
-  method:'POST',headers:{Authorization:`Bearer ${token}`},redirect:'error',signal:AbortSignal.timeout(15000),
- });
+ const response=await fetchDriveMetadata(fetchFn,url.href,token,'POST');
  if(!response.ok)throw await driveFailure(response);
  let operation=await response.json();
  for(const delay of [1000,2000,4000]){
@@ -120,7 +118,7 @@ async function requestRevisionExport(fetchFn,id,revision,token,pause){
   operation=await driveJson(fetchFn,'https://www.googleapis.com/drive/v3/operations/'+encodeURIComponent(name),token);
  }
  if(operation?.error)throw Object.assign(Error('Google Drive gagal menyiapkan ekspor versi.'),{
-  reason:'DRIVE_REVISION_EXPORT_FAILED',googleStatus:safeCode(operation.error.status),
+  reason:'DRIVE_REVISION_EXPORT_FAILED',googleStatus:safeCode(operation.error.status),operationCode:Number.isInteger(operation.error.code)?operation.error.code:undefined,
  });
  if(!operation?.done)throw new RevisionUnavailable('Google Drive masih memproses ekspor versi ini. Coba lagi sebentar.');
  if(typeof operation.response?.downloadUri!=='string'||!operation.response.downloadUri){
