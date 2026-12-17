@@ -1686,8 +1686,8 @@ if(!user||document.hidden||navigator.onLine===false||SPREADSHEET_LIVE_STATE.inFl
 const page=getActivePage();
 // These sheets have no committed inventory version; revalidate only the open page.
 if(!['balikan-store','asset-store','arsip','barang-reject','movement','cycle-count'].includes(page))return;
-if(page==='balikan-store'&&hasBalikanUnfinishedLocalChange())return;
-const now=Date.now();if(SPREADSHEET_LIVE_STATE.page!==page){SPREADSHEET_LIVE_STATE.page=page;SPREADSHEET_LIVE_STATE.checkedAt=now;return;}
+if(page==='balikan-store'&&(hasBalikanUnfinishedLocalChange()||BALIKAN_STATE.isRefreshing||!window.currentTripSheet))return;
+const now=Date.now();if(SPREADSHEET_LIVE_STATE.page!==page){SPREADSHEET_LIVE_STATE.page=page;SPREADSHEET_LIVE_STATE.checkedAt=page==='balikan-store'?0:now;}
 if(now-SPREADSHEET_LIVE_STATE.checkedAt<60000)return;
 if(REFRESH_STATE.isRefreshing||isSyncing)return;
 SPREADSHEET_LIVE_STATE.inFlight=true;SPREADSHEET_LIVE_STATE.checkedAt=now;
@@ -1699,7 +1699,7 @@ if(isInventoryAutoRefreshTime())return checkInventoryVersion();
 }
 function startInventoryVersionWatcher(){
 if(INVENTORY_VERSION_STATE.timer)return;
-INVENTORY_VERSION_STATE.timer=setInterval(()=>{if(isInventoryAutoRefreshTime()){void checkInventoryVersion();void refreshVisibleSpreadsheetPage();}},INVENTORY_VERSION_CHECK_INTERVAL_MS);
+INVENTORY_VERSION_STATE.timer=setInterval(()=>{const workHours=isInventoryAutoRefreshTime();if(workHours)void checkInventoryVersion();if(workHours||getActivePage()==='balikan-store')void refreshVisibleSpreadsheetPage();},INVENTORY_VERSION_CHECK_INTERVAL_MS);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)INVENTORY_VERSION_STATE.controller?.abort();else checkInventoryVersionDuringWorkHours();});
 window.addEventListener('focus',()=>{if(Date.now()-INVENTORY_VERSION_STATE.lastCheckAt>5000)checkInventoryVersionDuringWorkHours();});
 window.addEventListener('offline',()=>INVENTORY_VERSION_STATE.controller?.abort());
@@ -3592,7 +3592,7 @@ async function selectBalikanSheet(sheetName){
     if(window.lucide)lucide.createIcons();
     return;
   }
-  return loadBalikanRows();
+  return loadBalikanRows({force:sheet!==BALIKAN_ALL_TRIP_VALUE});
 }
 async function loadBalikanRows(options={}){
   const {background=false,force=false,throwOnError=false}=options||{};
