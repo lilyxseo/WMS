@@ -1,9 +1,11 @@
+import { retryAudit } from '../_audit-retry.js';
 import { getSecretSupabaseConfig } from '../_supabase-config.js';
 
 export const LOCATION_INVENTORY_TABLE = 'inventory_kartu_stok';
 export const LOCATION_INVENTORY_QTY_FIELD = 'stok_akhir';
 const LOCATION_COLUMNS = 'sku,lokasi_bulky,stok_akhir,source_row_number';
 const BATCH_SIZE = 100;
+const PAGE_SIZE = 500;
 
 const normalize = value => String(value ?? '').trim().toLowerCase();
 
@@ -55,14 +57,25 @@ export async function fetchLocationInventory(env, skus = []) {
       select: LOCATION_COLUMNS,
       sku: inFilter(uniqueSkus.slice(offset, offset + BATCH_SIZE)),
       order: 'source_row_number.asc',
+      limit: String(PAGE_SIZE),
     });
-    const response = await fetch(`${config.url}/rest/v1/${LOCATION_INVENTORY_TABLE}?${params}`, {
-      headers: { apikey: config.key, Authorization: `Bearer ${config.key}` },
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(payload?.message || `Supabase HTTP ${response.status}`);
-    if (!Array.isArray(payload)) throw new TypeError('Respons inventory lokasi tidak valid');
-    rows.push(...payload);
+    for (let pageOffset = 0; ; ) {
+      params.set('offset', String(pageOffset));
+      const page = await retryAudit(async () => {
+        const response = await fetch(`${config.url}/rest/v1/${LOCATION_INVENTORY_TABLE}?${params}`, {
+          headers: { apikey: config.key, Authorization: `Bearer ${config.key}`, Prefer: 'count=exact' },
+          signal: AbortSignal.timeout(8000),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) throw Object.assign(new Error(`Pembacaan stok lokasi gagal (HTTP ${response.status})`), { status: response.status });
+        if (!Array.isArray(payload)) throw new TypeError('Respons inventory lokasi tidak valid');
+        const total = response.headers.get('Content-Range')?.split('/').at(-1);
+        return { rows: payload, total: total && /^\d+$/.test(total) ? Number(total) : null };
+      });
+      rows.push(...page.rows);
+      pageOffset += page.rows.length;
+      if (!page.rows.length || (page.total !== null ? pageOffset >= page.total : page.rows.length < PAGE_SIZE)) break;
+    }
   }
   return aggregateLocationInventory(rows);
 }

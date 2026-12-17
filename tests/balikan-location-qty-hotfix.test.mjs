@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   aggregateLocationInventory,
+  fetchLocationInventory,
   LOCATION_INVENTORY_QTY_FIELD,
   LOCATION_INVENTORY_TABLE,
   parseInventoryQty,
@@ -48,4 +49,25 @@ test('frontend consumes backend locations and never invents zero for a missing q
   assert.doesNotMatch(lookup, /DATA\["Kartu Stock"\]/);
   assert.match(lookup, /qty=null/);
   assert.match(source, /qtyLabel=item\.qty===null\|\|item\.qty===undefined\?'—'/);
+});
+
+test('location inventory reads past a capped page to find stock for a TRIP SKU', async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const offsets = [];
+  globalThis.fetch = async (url, options) => {
+    const offset = Number(new URL(url).searchParams.get('offset'));
+    offsets.push(offset);
+    assert.equal(options.headers.Prefer, 'count=exact');
+    return Response.json([
+      offset === 0
+        ? { sku: 'OTHER', lokasi_bulky: 'A01-1', stok_akhir: 1 }
+        : { sku: '682200006434', lokasi_bulky: 'F19-1', stok_akhir: '51.000' },
+    ], { headers: { 'Content-Range': `${offset}-${offset}/2` } });
+  };
+  const result = await fetchLocationInventory({
+    SUPABASE_URL: 'https://db.example', SUPABASE_SECRET_KEY: 'sb_secret_test',
+  }, ['OTHER','682200006434']);
+  assert.deepEqual(offsets, [0,1]);
+  assert.equal(result['682200006434'][0].qty, 51);
 });
