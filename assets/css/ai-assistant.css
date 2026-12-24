@@ -1,0 +1,37 @@
+/* Developer-only AI assistant panel; follows the WMS theme variables. */
+.ai-head{display:flex;gap:16px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}
+.ai-sub{color:var(--muted);max-width:720px;margin:6px 0 0}
+.ai-badge{flex:none;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line);color:var(--muted)}
+.ai-badge.is-on{color:var(--success);border-color:var(--success)}
+.ai-notice{margin-top:14px;padding:12px 14px;border:1px solid var(--warning);border-radius:var(--radius);color:var(--text);background:var(--panel-soft)}
+.ai-form{display:flex;gap:10px;margin-top:16px;align-items:stretch}
+.ai-form textarea{flex:1;min-height:52px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--text);font:inherit;resize:vertical}
+.ai-submit{min-height:52px;padding:0 20px;flex:none}
+.ai-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.ai-chips button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel-soft);color:var(--text);cursor:pointer;font:inherit;font-size:13px}
+.ai-result{margin-top:18px}
+.ai-loading,.ai-error{padding:14px;border:1px solid var(--line);border-radius:var(--radius);color:var(--muted);background:var(--panel-soft)}
+.ai-error{color:var(--danger)}
+.ai-card{border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);padding:18px}
+.ai-card h4{margin:0 0 10px;font-size:18px}
+.ai-card h5{margin:18px 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.ai-summary{line-height:1.6;white-space:normal}
+.ai-note{color:var(--warning);font-size:13px}
+.ai-findings{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.ai-finding{border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:12px;padding:12px 14px;display:grid;gap:4px;background:var(--panel-soft)}
+.ai-finding.sev-tinggi{border-left-color:var(--danger)}
+.ai-finding.sev-sedang{border-left-color:var(--warning)}
+.ai-finding.sev-rendah{border-left-color:var(--muted)}
+.ai-finding.sev-ok{border-left-color:var(--success)}
+.ai-finding small{color:var(--muted)}
+.ai-source{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;background:var(--panel-soft)}
+.ai-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.ai-table-wrap{overflow-x:auto}
+.ai-table{width:100%;border-collapse:collapse;font-size:13px}
+.ai-table td{padding:8px;border-top:1px solid var(--line);vertical-align:top}
+.ai-num{text-align:right;font-variant-numeric:tabular-nums}
+@media (max-width:640px){
+  .ai-form{flex-direction:column}
+  .ai-submit{width:100%}
+  .ai-card{padding:14px}
+}

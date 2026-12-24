@@ -130,6 +130,22 @@ export async function requirePicRole({ request, env, action = 'CRUD' }) {
   return { ok: false, role, response: json({ success: false, message: 'Akses read-only. Hanya PIC atau Developer yang bisa mengubah data.', reason: READ_ONLY_REASON }, 403) };
 }
 
+// Strict developer gate for the AI assistant. Unlike isDeveloperRequest,
+// caller-supplied cookies/headers, preview bypass, and unverified JWT claims
+// grant nothing here: Supabase Auth must validate the bearer token and the
+// server-read profile role in `users` must be exactly Developer.
+export async function requireVerifiedDeveloper(request, env) {
+  const authUser = await getSupabaseAuthUser(request, env);
+  if (!authUser?.id) {
+    return { ok: false, response: json({ success: false, message: 'Sesi login tidak valid.' }, 401) };
+  }
+  const role = await getUserProfileRole(authUser.id, authUser.email, env);
+  if (String(role || '').trim().toLowerCase() !== 'developer') {
+    return { ok: false, role, response: json({ success: false, message: 'Fitur ini hanya untuk Developer.' }, 403) };
+  }
+  return { ok: true, user: authUser, role };
+}
+
 // Inventory PIC elevation is granted only by a server-read profile after
 // Supabase validates the session, never by caller-supplied role metadata.
 export async function hasInventoryDeveloperAccess(request,env){
