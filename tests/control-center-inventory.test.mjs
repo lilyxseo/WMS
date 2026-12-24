@@ -117,3 +117,34 @@ test('upstream failures report safe generic error', async t => {
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), { success: false, reason: 'UPSTREAM_UNAVAILABLE' });
 });
+
+test('minus/low/top-movement/movement-summary modes are read-only allowlisted', async t => {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const parsed = new URL(url);
+    const table = parsed.pathname.split('/').at(-1);
+    if (table === 'inventory_kartu_stok') {
+      return Response.json([{ sku: 'SKU-MIN', nama_barang: 'Barang Minus', lokasi_bulky: 'A1', stok_akhir: -3, secret: 'omit' }]);
+    }
+    if (table === 'inventory_barang_keluar') {
+      return Response.json([
+        { sku: 'SKU-OUT', nama_barang: 'Barang Keluar', qty: 5, tanggal: today, from_location: 'B1', keterangan: 'Pengeluaran' },
+        { sku: 'SKU-OUT', nama_barang: 'Barang Keluar', qty: 7, tanggal: today, from_location: 'B1', keterangan: 'Pengeluaran' },
+      ]);
+    }
+    return Response.json([
+      { sku: 'SKU-IN', nama_barang: 'Barang Masuk', qty: 4, status: 'Barang Masuk', tanggal: today, to_location: 'C1' },
+      { sku: 'SKU-MOV', nama_barang: 'Movement', qty: 2, status: 'Movement', tanggal: today, to_location: 'C2' },
+    ]);
+  });
+  let body = await (await invoke('?mode=minus')).json();
+  assert.equal(body.rows[0].sku, 'SKU-MIN');
+  assert.ok(!JSON.stringify(body).includes('omit'));
+  body = await (await invoke('?mode=top-movement&direction=out&days=7')).json();
+  assert.equal(body.rows[0].sku, 'SKU-OUT');
+  assert.equal(body.rows[0].totalQty, 12);
+  body = await (await invoke('?mode=movement-summary&days=7')).json();
+  assert.equal(body.rows.at(-1).inbound, 1);
+  assert.equal(body.rows.at(-1).outbound, 2);
+  assert.match(body.note, /Return/);
+});
