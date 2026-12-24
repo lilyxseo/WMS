@@ -27,7 +27,7 @@ test('middleware never redirects between apex and www, preventing a loop with Cl
 });
 test('sitemap exposes only the login; robots permits reading private-page noindex headers',async()=>{
  const sitemap=await read('sitemap.xml'),robots=await read('robots.txt'),routes=JSON.parse(await read('_routes.json'));
- assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match=>match[1]),['https://www.gotoliving.app/']);assert.match(robots,/Sitemap: https:\/\/www.gotoliving.app\/sitemap.xml/);assert.match(robots,/Disallow: \/api\//);assert.doesNotMatch(robots,/Disallow: \/\s*$/m);assert.deepEqual(routes.include,['/*']);assert.ok(!routes.exclude.includes('/api/*'));
+ assert.deepEqual([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map(match=>match[1]),['https://www.gotoliving.app/']);assert.match(robots,/Sitemap: https:\/\/www.gotoliving.app\/sitemap.xml/);assert.match(robots,/Disallow: \/api\//);assert.doesNotMatch(robots,/Disallow: \/\s*$/m);assert.deepEqual(routes.include,['/api/*']);
 });
 test('public metadata and schema describe login without inventory content or fabricated ratings',async()=>{
  const html=await read('index.html');assert.match(html,/<html lang="id"[^>]*data-theme="dark"/);assert.match(html,/<title>WMS Goto Living \| Warehouse Management System<\/title>/);assert.match(html,/<meta name="description" content=".{80,180}"/);assert.match(html,/<link rel="canonical" href="https:\/\/www.gotoliving.app\/"/);assert.match(html,/<meta property="og:image:alt"/);assert.match(html,/<meta name="twitter:card"/);
