@@ -14,5 +14,5 @@ test('Pages Functions only run for API routes, not static pages', async () => {
 test('robots directives live in _headers instead of page middleware', async () => {
   const headers = await readFile(new URL('../_headers', import.meta.url), 'utf8');
   assert.match(headers, /\/\*\n(?:.*\n)*?\s+X-Robots-Tag: noindex, nofollow, noarchive/);
-  assert.match(headers, /^\/\n\s+X-Robots-Tag: index, follow/m);
+  assert.match(headers, /^\/\n\s+! X-Robots-Tag\n\s+X-Robots-Tag: index, follow/m);
 });
