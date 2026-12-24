@@ -1,5 +1,1 @@
-{
-  "version": 1,
-  "include": ["/*"],
-  "exclude": ["/assets/*", "/robots.txt", "/sitemap.xml", "/favicon.ico"]
-}
+{"exclude":[],"include":["/api/*"],"version":1}
