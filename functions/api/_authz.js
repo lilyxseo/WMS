@@ -46,11 +46,32 @@ function isDeveloperRequest(request, env) {
   return previewEnabled && request.headers.get('x-preview-bypass-login') === 'true';
 }
 
+// A stalled Supabase must fail fast as a retryable 503 instead of hanging
+// the Pages Function until Cloudflare returns its HTML 503/504 page.
+export function authUpstreamUnavailable() {
+  return Object.assign(new Error('Layanan autentikasi sementara tidak tersedia. Coba lagi.'), {
+    status: 503,
+    retryable: true,
+    code: 'AUTH_UPSTREAM_UNAVAILABLE',
+  });
+}
+
+async function fetchAuthUpstream(url, init) {
+  let res;
+  try {
+    res = await fetch(url, { ...init, signal: AbortSignal.timeout(6000) });
+  } catch (_err) {
+    throw authUpstreamUnavailable();
+  }
+  if (res.status === 429 || res.status >= 500) throw authUpstreamUnavailable();
+  return res;
+}
+
 async function getSupabaseAuthUser(request, env) {
   const token = getBearerToken(request);
   if (!token) return null;
   const { url: supabaseUrl, key: publishableKey } = getPublishableSupabaseConfig(env);
-  const res = await fetch(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: publishableKey, Authorization: `Bearer ${token}` } });
+  const res = await fetchAuthUpstream(`${supabaseUrl}/auth/v1/user`, { headers: { apikey: publishableKey, Authorization: `Bearer ${token}` } });
   if (!res.ok) return null;
   return res.json().catch(() => null);
 }
@@ -65,7 +86,7 @@ async function getUserProfileRole(userId, email, env) {
   const url = filters.length > 1
     ? `${supabaseUrl}/rest/v1/users?select=id,email,role&${orFilter}&limit=1`
     : `${supabaseUrl}/rest/v1/users?select=id,email,role&${orFilter}&limit=1`;
-  const res = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+  const res = await fetchAuthUpstream(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
   if (!res.ok) return '';
   const rows = await res.json().catch(() => []);
   return String(rows?.[0]?.role || '');
@@ -96,6 +117,7 @@ async function auditDeniedCrud({ request, env, role, action = 'CRUD' }) {
         method: 'POST',
         headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ user_name: entry.user, role: entry.role, action: `DENIED_${action}`, module: entry.page, detail: READ_ONLY_REASON, status: 'FAILED', metadata: entry }),
+        signal: AbortSignal.timeout(4000),
     }).catch(() => null);
   } catch (_err) {}
 }
