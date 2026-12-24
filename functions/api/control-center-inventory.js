@@ -215,6 +215,32 @@ async function movementSummary(env, params) {
   }
 }
 
+
+// Riwayat masuk/keluar per SKU/nama (untuk follow-up varian terpilih).
+async function history(env, query) {
+  const q = normalizeSearchQuery(query);
+  if (q.length < 2 || q.length > 100) return json({ success: false, reason: 'INVALID_QUERY' }, 400);
+  try {
+    const filter = buildInventorySearchQuery(q, ['sku', 'nama_barang']);
+    const [inRows, outRows] = await Promise.all([
+      fetchTable(env, 'inventory_barang_masuk',
+        'sku,nama_barang,qty,status,tanggal,to_location', `${filter}&limit=50`),
+      fetchTable(env, 'inventory_barang_keluar',
+        'sku,nama_barang,qty,status,tanggal,from_location,keterangan', `${filter}&limit=50`),
+    ]);
+    const rows = [
+      ...inRows.map(row => ({ sku: row.sku ?? null, nama: row.nama_barang ?? null, qty: num(row.qty),
+        type: String(row.status || '').toUpperCase().includes('MOVEMENT') ? 'movement' : 'inbound',
+        date: normalizeTransactionDate(row.tanggal), location: row.to_location ?? null })),
+      ...outRows.map(row => ({ sku: row.sku ?? null, nama: row.nama_barang ?? null, qty: num(row.qty),
+        type: 'outbound', date: normalizeTransactionDate(row.tanggal), location: row.from_location ?? null })),
+    ].filter(row => row.date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+    return json({ success: true, checked_at: new Date().toISOString(), mode: 'history', q, rows, total: rows.length });
+  } catch {
+    return json({ success: false, reason: 'UPSTREAM_UNAVAILABLE' }, 502);
+  }
+}
+
 export async function onRequest({ request, env }) {
   if (request.method !== 'GET') return json({ success: false, reason: 'METHOD_NOT_ALLOWED' }, 405);
   if (!(await authorized(request, env))) return json({ success: false, reason: 'UNAUTHORIZED' }, 401);
@@ -225,5 +251,6 @@ export async function onRequest({ request, env }) {
   if (mode === 'minus' || mode === 'low') return stockAlert(env, params, mode);
   if (mode === 'top-movement') return topMovement(env, params);
   if (mode === 'movement-summary') return movementSummary(env, params);
+  if (mode === 'history') return history(env, params.get('q') || '');
   return json({ success: false, reason: 'INVALID_MODE' }, 400);
 }
