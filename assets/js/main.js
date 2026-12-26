@@ -28,6 +28,7 @@ import { mountTableFilters,filterMatches,sortFilterValues } from './table-filter
 import { mountEditableTables } from './editable-table-grid.js?v=__APP_VERSION__&scroll=2';
 import { mountStockEntry } from './stock-entry.js?v=__APP_VERSION__';
 import { mountAccentColors } from './accent-colors.js?v=__APP_VERSION__';
+import { initPageVisibility, applyPageVisibility, collectNavPages, readHiddenPages, isRouteHidden, renderPageVisibilitySettings } from './page-visibility.js?v=__APP_VERSION__';
 import { mountSettingsDatabase, databaseStatus } from './settings-database.js';
 import { isInventoryPicRole } from './utils/role-access.js';
 import { queryInventoryWarnings } from './utils/warning-query.js?v=__APP_VERSION__';
@@ -589,6 +590,7 @@ authChecking=true;
 isAuthStateReady=false;
 applyTheme();
 mountAccentColors(document.getElementById('accentPicker'));
+initPageVisibility();
 renderAuthState();
 preparePublicShell();
 await loadRuntimeConfig();
@@ -786,7 +788,7 @@ function handleSequentialPageShortcut(event){
  if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.isComposing||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||(!isUserLoggedIn&&!isPreviewBypassLoginEnabled()))return;
  event.preventDefault();event.stopImmediatePropagation();if(event.repeat)return;
  if([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(dialog=>dialog.getClientRects().length))return;
- const links=[...document.querySelectorAll('.side-link[data-route][data-page]')].filter(link=>!link.hidden&&!link.disabled&&link.style.display!=='none'&&(link.dataset.page!=='activity-log'||isActivityLogAllowed())&&(link.dataset.page!=='archive-sources'||canManageArchiveSources()));
+ const links=[...document.querySelectorAll('.side-link[data-route][data-page]')].filter(link=>!link.hidden&&!link.disabled&&link.style.display!=='none'&&!link.hasAttribute('data-page-inactive')&&(link.dataset.page!=='activity-log'||isActivityLogAllowed())&&(link.dataset.page!=='archive-sources'||canManageArchiveSources()));
  const page=getActivePage(),active=page==='detail'?'search':page==='barang-reject'?getBarangRejectNavPage():page,index=links.findIndex(link=>link.dataset.page===active);
  if(index<0)return;const next=links[index+(['ArrowRight','ArrowDown'].includes(event.key)?1:-1)];if(next){navigateTo(next.dataset.route);closeSidebarMobile();}
 }
@@ -950,6 +952,7 @@ if(!user){
 if(isPreviewBypassLoginEnabled()){history.replaceState({},"","/");return showPage("dashboard");}
 return showLoginView();
 }
+if(isRouteHidden(path,collectNavPages(),readHiddenPages())){history.replaceState({},"","/");return showPage("dashboard");}
 globalThis.__clientEvents?.visit(path);
 if(path==="/")return showPage("dashboard");if(path==="/riwayat-gudang")return showPage("riwayat-gudang");if(path==="/history-gt")return showPage("history-gt");if(path==="/orderan-gt")return showPage("orderan-gt");if(path==="/catalog")return showPage("catalog");if(path==="/search")return showPage("search");if(path==="/advance-search")return showPage("advance-search");if(path==="/sku-notes")return showPage("sku-notes");if(path==="/barang-reject"||path==="/barang-reject/dashboard"){BARANG_REJECT_STATE.activeTab="dashboard";return showPage("barang-reject");}if(path==="/barang-reject/masuk"){BARANG_REJECT_STATE.activeTab="masuk";return showPage("barang-reject");}if(path==="/barang-reject/keluar"){BARANG_REJECT_STATE.activeTab="keluar";return showPage("barang-reject");}if(path==="/barang-reject/input"){BARANG_REJECT_STATE.activeTab="input";return showPage("barang-reject");}if(path==="/barang-masuk")return showPage("barang-masuk");if(path==="/barang-keluar")return showPage("barang-keluar");if(path==="/accuracy-dashboard"||path==="/accuracy"||path==="/dashboard-akurasi")return showPage("stats");if(path==="/abc-analisis")return showPage("abc-analisis");if(path==="/stock-aging")return showPage("stock-aging");if(path==="/statistics"){history.replaceState({},"","/");return showPage("dashboard");}if(path==="/locations"||path==="/location"||path==="/lokasi")return showPage("locations");if(path==="/profile")return showPage("profile");if(path==="/settings")return showPage("settings");if(path==="/sheet-input")return showPage("sheet-input");if(path==="/file-manager")return showPage("file-manager");if(path==="/archive-sources"){if(!canManageArchiveSources()){history.replaceState({},"","/");return showPage("dashboard");}return showPage("archive-sources");}if(path==="/arsip")return showPage("arsip");if(path==="/asset-store")return showPage("asset-store");if(path==="/cycle-count")return showPage("cycle-count");if(path==="/movement")return showPage("movement");if(path==="/balikan-store")return showPage("balikan-store");if(path==="/import-pdf-transfer")return showPage("import-pdf-transfer");if(path==="/activity-log"){if(!isActivityLogAllowed()){history.replaceState({},"","/");return showPage("dashboard");}return showPage("activity-log");}if(path==="/ai-assistant"){if(!window.__aiAssistantDeveloper){history.replaceState({},"","/");return showPage("dashboard");}return showPage("ai-assistant");}if(path==="/anomaly"){history.replaceState({},"","/warning");return showPage("anomaly");}if(path==="/warning")return showPage("anomaly");if(path==="/stok-minus")return showPage("stok-minus");if(path.startsWith("/sku/")){currentSku=decodeURIComponent(path.split("/sku/")[1]||"");showPage("detail");if(currentSku)showDetail(currentSku);return;}showPage("dashboard");}
 function canManageArchiveSources(){return archiveDeveloperRole(getCurrentUserRole())||isDeveloperUser();}
@@ -958,6 +961,7 @@ const archiveMenu=document.querySelector('[data-page="archive-sources"]');if(arc
 const activityLogMenu=document.querySelector('.side-link[data-page="activity-log"]');
 if(activityLogMenu)activityLogMenu.style.display=isActivityLogAllowed()?"":"none";
 const aiAssistantMenu=document.querySelector('[data-page="ai-assistant"]');if(aiAssistantMenu)aiAssistantMenu.hidden=!window.__aiAssistantDeveloper;
+applyPageVisibility();
 }
 function setupSidebar(){openSidebar.onclick=()=>document.body.classList.add("sidebar-open");closeSidebar.onclick=()=>closeSidebarFn();sidebarOverlay.onclick=()=>closeSidebarFn();initSidebarMenus();initSidebarCollapse();window.addEventListener("resize",handleDesktopSidebarMode);}
 function getSidebarMenuState(){
@@ -2526,6 +2530,7 @@ function updateSettingsDatabaseHealth(state){
 function renderSettingsPage(){
  const notificationRoot=document.getElementById("notificationSettings"),owner=authRequestGeneration;if(notificationRoot){notificationRoot.hidden=!canManageArchiveSources();if(!canManageArchiveSources()){notificationRoot.replaceChildren();notificationRoot.onchange=null;}if(canManageArchiveSources())void renderNotificationSettings(notificationRoot,{isCurrent:()=>owner===authRequestGeneration,fetchFn:async(url,options={})=>{const {res,data}=await fetchJsonSafe(url,options);return {ok:res.ok,status:res.status,json:async()=>data};}});}
  updateSettingsDashboard();
+ renderPageVisibilitySettings(document.getElementById('pageVisibilitySettings'));
  const root=document.getElementById('settingsDatabase');if(!root)return;
  if(!settingsDatabaseController)settingsDatabaseController=mountSettingsDatabase(root,{synchronize:syncSettingsDatabase,canSync:()=>getPermissions().canSync,isBusy:()=>!!(REFRESH_STATE.refreshPromise||REFRESH_STATE.isRefreshing||isSyncing),isActive:()=>getActivePage()==='settings',generation:()=>authRequestGeneration,onChange:updateSettingsDatabaseHealth});
  else{settingsDatabaseController.render();void settingsDatabaseController.refresh();}
