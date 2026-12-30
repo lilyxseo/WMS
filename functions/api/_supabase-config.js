@@ -20,8 +20,13 @@ export function getPublishableSupabaseConfig(env) {
 }
 
 export function getSecretSupabaseConfig(env) {
+  const supabaseUrl = requiredEnvValue(env, 'SUPABASE_URL').replace(/\/$/, '');
+  const selfHosted = String(env?.WMS_DB_BACKEND || '').trim().toLowerCase() === 'selfhost';
   return {
-    url: requiredEnvValue(env, 'SUPABASE_URL').replace(/\/$/, ''),
+    // url = database REST base (self-hosted API saat cutover, Supabase bila flag mati).
+    url: selfHosted ? requiredEnvValue(env, 'WMS_DB_URL').replace(/\/$/, '') : supabaseUrl,
+    // supabaseUrl = Auth/Storage/Edge Functions/users, tetap Supabase.
+    supabaseUrl,
     key: keyWithPrefix(env, 'SUPABASE_SECRET_KEY', 'sb_secret_'),
   };
 }

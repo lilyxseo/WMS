@@ -2,7 +2,7 @@ import { getSecretSupabaseConfig } from './_supabase-config.js';
 
 // Used only by Pages Functions. Never return this token from an application API.
 export async function getGoogleAccessToken(env, fetchFn = fetch) {
-  const { url, key } = getSecretSupabaseConfig(env);
+  const { supabaseUrl: url, key } = getSecretSupabaseConfig(env);
   let response;
   try {
     response = await fetchFn(`${url}/functions/v1/app-google-auth`, {

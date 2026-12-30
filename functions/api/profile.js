@@ -13,7 +13,7 @@ export async function onRequest({request,env}){
  try{
   const identity=await getNoteIdentity(request,env);if(!identity)return json({success:false,message:'Silakan login kembali.'},401);
   if(identity.id.startsWith('developer:'))return json({success:false,message:'Akun developer sementara tidak memiliki profil pribadi. Gunakan akun pengguna terdaftar.'},403);
-  const {url,key}=getSecretSupabaseConfig(env),headers={apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'};
+  const {supabaseUrl:url,key}=getSecretSupabaseConfig(env),headers={apikey:key,Authorization:`Bearer ${key}`,'Content-Type':'application/json'};
   async function query(params,options={}){const res=await fetch(`${url}/rest/v1/users?${params}`,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(15000)});const data=await res.json().catch(()=>null);if(!res.ok){const error=Error(data?.code==='23505'?'Username atau nomor WhatsApp sudah digunakan.':'Profil gagal disimpan atau dimuat. Coba lagi.');error.status=data?.code==='23505'?409:502;throw error;}return data;}
   const where=new URLSearchParams({id:`eq.${identity.id}`,select:'*',limit:'1'});
   const rows=await query(where),profile=rows?.[0];if(!profile)return json({success:false,message:'Profil belum tersedia. Hubungi administrator.'},404);

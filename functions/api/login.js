@@ -35,7 +35,7 @@ function isEmail(identifier) {
 async function resolveLoginEmail(identifier, env) {
   if (isEmail(identifier)) return identifier.toLowerCase();
 
-  const { url, key } = getSecretSupabaseConfig(env);
+  const { supabaseUrl: url, key } = getSecretSupabaseConfig(env);
   const params = new URLSearchParams({
     select: "email",
     username: `eq.${identifier}`,

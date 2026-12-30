@@ -34,7 +34,7 @@ export async function getNoteIdentity(request, env) {
   const user=await response.json();if(!user?.id)return null;
   const server=getSecretSupabaseConfig(env);
   const params=new URLSearchParams({select:'full_name,username,role',id:`eq.${user.id}`,limit:'1'});
-  const profileResponse=await fetch(`${server.url}/rest/v1/users?${params}`,{headers:{apikey:server.key,Authorization:`Bearer ${server.key}`},signal:AbortSignal.timeout(10000)});
+  const profileResponse=await fetch(`${server.supabaseUrl}/rest/v1/users?${params}`,{headers:{apikey:server.key,Authorization:`Bearer ${server.key}`},signal:AbortSignal.timeout(10000)});
   if(!profileResponse.ok){const error=Error('Profile read failed');error.status=profileResponse.status;throw error;}
   const profiles=await profileResponse.json(),profile=profiles[0]||{};
   return {id:user.id,name:String(profile.full_name||profile.username||user.email||'User'),role:String(profile.role||'User')};
