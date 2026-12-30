@@ -3028,7 +3028,7 @@ function openStokMinusTrace(skuEncoded,keep=false){const sku=decodeURIComponent(
 function renderTraceTable(title,rows){return `<details class='source-card' ${rows.length?'open':''}><summary><span><span class='badge ${badgeClass(title)}'>${esc(title)}</span></span><span>${rows.length} baris</span></summary><div class='source-body'>${renderTable(rows)}</div></details>`;}
 function exportStokMinusCsv(){const cols=["sku","nama","total_masuk","total_keluar","selisih","status"];const lines=[cols.join(',')].concat(getStokMinusFilteredRows().map(r=>[r.sku,r.nama,r.totalMasuk,r.totalKeluar,r.stokEstimate,r.status].map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(',')));const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8;'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stok-minus.csv';a.click();URL.revokeObjectURL(a.href);}
 function renderRecentHistory(){const wrap=document.getElementById("recentSearch");if(!wrap)return;const items=getRecentSearches();if(!items.length){wrap.innerHTML="";return;}wrap.innerHTML=`<div class='row recent-searches'>${items.map(x=>`<button class='chip' data-history='${encAttr(x)}'>${esc(x)}</button>`).join("")}</div>`;}
-function handleSearchShortcuts(e){const key=(e.key||"").toLowerCase();if(key==="escape"&&SCANNER_STATE.session){e.preventDefault();void closeScannerModal();return;}if((e.ctrlKey||e.metaKey)&&key==="k"){e.preventDefault();openSearchModal();return;}if(key==="escape"&&searchModalOpen){e.preventDefault();closeSearchModal();}}
+function handleSearchShortcuts(e){if(e.defaultPrevented)return;const key=(e.key||"").toLowerCase();if(key==="escape"&&SCANNER_STATE.session){e.preventDefault();void closeScannerModal();return;}if(getActivePage()==="balikan-store")return;if((e.ctrlKey||e.metaKey)&&key==="k"){e.preventDefault();openSearchModal();return;}if(key==="escape"&&searchModalOpen){e.preventDefault();closeSearchModal();}}
 function openSearchModal(){prevRouteBeforeSearch=location.pathname||"/";searchModalOpen=true;if(location.pathname!=='/search')navigateTo('/search');setTimeout(()=>searchInput?.focus(),20);renderRecentHistory();}
 function closeSearchModal(){searchModalOpen=false;if(location.pathname==='/search')navigateTo(prevRouteBeforeSearch==='/search'?'/':prevRouteBeforeSearch);}
 function syncSearchModalUi(_open){}
@@ -4096,8 +4096,19 @@ function syncBalikanAutoCheckToggle(){if(!balikanAutoCheckToggle)return;const pe
 function initBalikanAutoCheckPreference(){try{const saved=localStorage.getItem(BALIKAN_AUTO_CHECK_KEY);if(saved===null)return;BALIKAN_STATE.autoCheckOnScan=saved!=="0";}catch(_err){}}
 function toggleBalikanAutoCheck(isOn){const next=typeof isOn==="boolean"?isOn:!(BALIKAN_STATE.autoCheckOnScan!==false);BALIKAN_STATE.autoCheckOnScan=next;try{localStorage.setItem(BALIKAN_AUTO_CHECK_KEY,next?"1":"0");}catch(_err){}syncBalikanAutoCheckToggle();}
 function sortBalikanRows(rows,sortBy='default'){const list=[...rows];const map={default:(a,b)=>(Number(a.rowNumber)||0)-(Number(b.rowNumber)||0),skuAsc:(a,b)=>String(a.sku||'').localeCompare(String(b.sku||'')),skuDesc:(a,b)=>String(b.sku||'').localeCompare(String(a.sku||'')),namaAsc:(a,b)=>String(a.namaBarang||'').localeCompare(String(b.namaBarang||'')),namaDesc:(a,b)=>String(b.namaBarang||'').localeCompare(String(a.namaBarang||'')),qtyDesc:(a,b)=>parseNumber(b.qty)-parseNumber(a.qty),qtyAsc:(a,b)=>parseNumber(a.qty)-parseNumber(b.qty),checkedFirst:(a,b)=>Number(isCheckedValue(b.checked))-Number(isCheckedValue(a.checked)),uncheckedFirst:(a,b)=>Number(isCheckedValue(a.checked))-Number(isCheckedValue(b.checked))};return list.sort(map[sortBy]||map.default);}
-function isKeyboardTypingTarget(target){return target instanceof Element&&!!target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');}
+function isKeyboardTypingTarget(target){
+  const editor=target instanceof Element?target.closest('input, textarea, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'):null;
+  if(!editor)return false;
+  // Checkboxes, switches and other non-text inputs keep focus after a click,
+  // but must not be treated as text editors.
+  return !editor.matches('input')||!['checkbox','radio','button','submit','reset','image','range','color','file','hidden'].includes(String(editor.type||'text').toLowerCase());
+}
 function focusBalikanSearch(){const input=document.querySelector('#balikanSearchInput')||balikanSearchInput;if(!input)return;input.focus();input.select();}
+function balikanShortcutContextBlocked(target){
+  if([...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some(dialog=>dialog.getClientRects().length))return true;
+  return target instanceof Element&&!!target.closest('#balikanEntryApp form, [data-col-filter-menu], .inline-edit-save-btn, [data-grid-editor]');
+}
+function consumeBalikanShortcut(event){event.preventDefault();event.stopPropagation();}
 function syncBalikanSingleCheckShortcut(rows){
   const button=document.getElementById('btnBalikanSingleCheck');if(!button)return;
   const single=rows.length===1&&getPermissions().canUpdate!==false;
@@ -4107,51 +4118,73 @@ function syncBalikanSingleCheckShortcut(rows){
   button.onclick=()=>{void autoCheckSingleBalikanResult();};
 }
 async function autoCheckSingleBalikanResult(){
-  if(BALIKAN_STATE.shortcutCheckPending||PAGE_DATA_LOADS.get('balikan-store')?.loading||BALIKAN_STATE.isRefreshing)return;
+  if(BALIKAN_STATE.shortcutCheckPending){toast('Checklist sedang disimpan. Coba lagi sebentar.','info');return;}
+  if(PAGE_DATA_LOADS.get('balikan-store')?.loading||BALIKAN_STATE.isRefreshing){toast('Data sedang diperbarui. Coba lagi sebentar.','info');return;}
   const {rows}=getBalikanVisibleRows();
-  if(rows.length!==1||getPermissions().canUpdate===false){if(rows.length===0)toast('Data tidak ditemukan','error');return;}
+  if(rows.length!==1||getPermissions().canUpdate===false){if(rows.length===0)toast('Data tidak ditemukan','error');else if(rows.length>1)toast('Persempit pencarian hingga tersisa satu hasil untuk centang cepat.','info');return;}
   const row=rows[0];
   if(isCheckedValue(row.checked)){showToast('Sudah dipilih','success');resetBalikanSearch();focusBalikanSearch();return;}
+  const search=document.querySelector('#balikanSearchInput')||balikanSearchInput;
+  const query=String(window.balikanSearchKeyword||''),searchValue=String(search?.value||''),sheet=String(window.currentTripSheet||''),owner=authRequestGeneration;
   BALIKAN_STATE.shortcutCheckPending=true;
   syncBalikanSingleCheckShortcut(rows);
   try{
     await window.toggleBalikanCheck(getBalikanActiveSheetName(row),Number(row.rowNumber),true);
-    resetBalikanSearch();
-    focusBalikanSearch();
-  }catch(_err){}finally{BALIKAN_STATE.shortcutCheckPending=false;syncBalikanSingleCheckShortcut(getBalikanVisibleRows().rows);}
-}
-function handleBalikanSearchKeydown(event){
-  if(event.isComposing||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
-  if(event.key==='Enter'){event.preventDefault();void autoCheckSingleBalikanResult();return;}
-  if(event.key==='Escape'){event.preventDefault();resetBalikanSearch();focusBalikanSearch();}
+    // A delayed response must not clear the next SKU the user has typed,
+    // change focus during an inline edit, or reset another sheet/page.
+    const active=document.activeElement;
+    if(owner===authRequestGeneration&&getActivePage()==='balikan-store'&&sheet===String(window.currentTripSheet||'')&&query===String(window.balikanSearchKeyword||'')&&searchValue===String((document.querySelector('#balikanSearchInput')||balikanSearchInput)?.value||'')&&(!isKeyboardTypingTarget(active)||active===search)&&!balikanShortcutContextBlocked(active)){
+      resetBalikanSearch();
+      focusBalikanSearch();
+    }
+  }catch(_err){}finally{BALIKAN_STATE.shortcutCheckPending=false;if(owner===authRequestGeneration&&getActivePage()==='balikan-store')syncBalikanSingleCheckShortcut(getBalikanVisibleRows().rows);}
 }
 function handleBalikanShortcutKeydown(event){
-  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.repeat&&!event.isComposing&&(event.code==='Backquote'||event.key==='`')){
-    const search=document.querySelector('#balikanSearchInput')||balikanSearchInput;
-    if(!isKeyboardTypingTarget(event.target)||event.target===search){event.preventDefault();void autoCheckSingleBalikanResult();return;}
+  if(event.defaultPrevented||event.repeat||event.isComposing||event.keyCode===229||balikanShortcutContextBlocked(event.target))return;
+  const search=document.querySelector('#balikanSearchInput')||balikanSearchInput;
+  const inSearch=event.target===search,typing=isKeyboardTypingTarget(event.target);
+  if(typing&&!inSearch)return;
+  const key=String(event.key||''),plain=!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey;
+  const select=event.target instanceof Element&&!!event.target.closest('select');
+  if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&key.toLowerCase()==='k'){
+    consumeBalikanShortcut(event);focusBalikanSearch();return;
   }
-  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.repeat&&!event.isComposing){
-    const digit=/^Digit[1-9]$/.test(event.code||'')?Number(event.code.slice(-1)):/^[1-9]$/.test(event.key)?Number(event.key):0;
-    const search=document.querySelector('#balikanSearchInput')||balikanSearchInput;
-    if(digit&&(!isKeyboardTypingTarget(event.target)||event.target===search)){
+  if(event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey){
+    if(event.code==='Backquote'||key==='`'){
+      consumeBalikanShortcut(event);void autoCheckSingleBalikanResult();return;
+    }
+    const digit=/^Digit[1-9]$/.test(event.code||'')?Number(event.code.slice(-1)):/^[1-9]$/.test(key)?Number(key):0;
+    if(digit){
+      consumeBalikanShortcut(event);
       const buttons=document.querySelectorAll('#balikanLocationCard [data-balikan-location-select]');
       const button=buttons[digit-1];
       if(!button||button.disabled||getPermissions().canUpdate===false||PAGE_DATA_LOADS.get('balikan-store')?.loading||BALIKAN_STATE.isRefreshing)return;
       const row=getBalikanLocationCardRow(getBalikanVisibleRows().rows);
       const location=row?getBalikanSkuLocationOptions(row)[digit-1]:null;
       if(!row||button.dataset.sheetName!==getBalikanActiveSheetName(row)||Number(button.dataset.rowNumber)!==Number(row.rowNumber)||normalizeBalikanLocation(button.dataset.location)!==normalizeBalikanLocation(location?.rawLocation||location?.lokasi))return;
-      event.preventDefault();void handleBalikanLocationSelect(button);return;
+      void handleBalikanLocationSelect(button);return;
     }
   }
-  if(event.ctrlKey&&!event.altKey&&!event.shiftKey&&String(event.key).toLowerCase()==='k'){event.preventDefault();focusBalikanSearch();return;}
-  if(isKeyboardTypingTarget(event.target))return;
-  if(event.key==='/'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();focusBalikanSearch();return;}
-  if(event.key==='Escape'){event.preventDefault();resetBalikanSearch();focusBalikanSearch();return;}
-  if(event.key===' '){
+  if(!plain)return;
+  if(key==='/'&&(!inSearch||!String(search?.value||''))){
+    consumeBalikanShortcut(event);focusBalikanSearch();return;
+  }
+  if(key==='Enter'&&!select){
+    // The page-level shortcut works after clicking a row, checkbox or button.
+    // Retain native button/link activation when there is no single result.
+    const nativeAction=event.target instanceof Element&&!!event.target.closest('button, a[href], [role="button"]');
+    if(nativeAction&&!inSearch&&(event.target.matches(':focus-visible')||getBalikanVisibleRows().rows.length!==1))return;
+    consumeBalikanShortcut(event);void autoCheckSingleBalikanResult();return;
+  }
+  if(key==='Escape'&&!select){consumeBalikanShortcut(event);resetBalikanSearch();return;}
+  if(key===' '&&!typing){
+    // Keep the checkbox's native Space behavior; only synthesize a click
+    // when the row itself (not another interactive control) has focus.
+    if(event.target instanceof Element&&event.target.closest('input, button, a[href], select, [role="button"]'))return;
     const row=event.target instanceof Element?event.target.closest('#balikanTable tr[data-row-number]'):null;
     const checkbox=row?.querySelector('.balikan-check');
     if(!checkbox||checkbox.disabled)return;
-    event.preventDefault();
+    consumeBalikanShortcut(event);
     checkbox.checked=!checkbox.checked;
     checkbox.dispatchEvent(new Event('change',{bubbles:true}));
   }
@@ -4159,9 +4192,10 @@ function handleBalikanShortcutKeydown(event){
 let balikanShortcutsActive=false;
 function syncBalikanShortcutListeners(active){
   if(active===balikanShortcutsActive)return;
-  const input=document.querySelector('#balikanSearchInput')||balikanSearchInput;
-  if(active){document.addEventListener('keydown',handleBalikanShortcutKeydown);input?.addEventListener('keydown',handleBalikanSearchKeydown);}
-  else{document.removeEventListener('keydown',handleBalikanShortcutKeydown);input?.removeEventListener('keydown',handleBalikanSearchKeydown);}
+  // Capture once at the document, independent of which table control owns
+  // focus or is replaced by a table render. Remove with the same phase.
+  if(active)document.addEventListener('keydown',handleBalikanShortcutKeydown,true);
+  else document.removeEventListener('keydown',handleBalikanShortcutKeydown,true);
   balikanShortcutsActive=active;
 }
 function resetBalikanSearch(){
