@@ -1101,18 +1101,22 @@ body.dark .app-icon {
 .scanner-modal{position:fixed;inset:0;z-index:320;display:grid;place-items:center;padding:16px}
 .scanner-modal[hidden]{display:none !important}
 .scanner-modal-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.72)}
-.scanner-modal-content{position:relative;z-index:1;width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 12px 28px rgba(0,0,0,.35)}
+.scanner-modal-content{position:relative;z-index:1;width:min(560px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 12px 28px rgba(0,0,0,.35)}
 .scanner-modal-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;color:var(--text)}
-.scanner-reader{border-radius:12px;overflow:hidden;background:#000;min-height:220px;outline:2px solid color-mix(in srgb,var(--primary) 32%, #fff 68%);outline-offset:-2px}
-.scanner-modal-actions{display:flex;justify-content:flex-end;margin-top:10px}
+.scanner-reader{position:relative;border-radius:12px;overflow:hidden;background:#000;min-height:220px;outline:2px solid color-mix(in srgb,var(--primary) 32%, #fff 68%);outline-offset:-2px}
+.scanner-modal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:10px}
+.scanner-modal-actions [hidden]{display:none!important}
+.scanner-session-reader{width:100%;position:relative}
+.scanner-session-disposing{position:absolute;inset:0;visibility:hidden;pointer-events:none}
+.scanner-modal-hint.error{color:var(--text);font-weight:600}
 @media (max-width:768px){.scanner-reader{min-height:190px}}
 .scanner-modal-hint{margin:10px 0 2px;color:var(--muted);font-size:12px}
 .scanner-modal-open{overflow:hidden}
 :root.dark .scanner-modal-content{background:#10151f;border-color:#2b3a55;box-shadow:0 16px 36px rgba(0,0,0,.55)}
 
-#barcode-reader video{width:100% !important;height:100% !important;object-fit:cover;background:black}
-#barcode-reader button,
-#barcode-reader img{display:none !important}
+#barcode-reader video{display:block;width:100% !important;height:auto !important;object-fit:contain;background:black}
+#barcode-reader button{display:none !important}
+#barcode-reader img{max-width:100%;height:auto}
 
 /* Balikan Store */
 #page-balikan-store,

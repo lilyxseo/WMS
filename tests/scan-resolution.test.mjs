@@ -39,9 +39,77 @@ test('Balikan scanner finds and checks only the exact resolved SKU row',async()=
  const checked=[],input={},row={sku:'GT-LRRK-B',rowNumber:12};const context=vm.createContext({navigator:{},resolveScannedSku:async()=>({scanned:'8991234567890',sku:'GT-LRRK-B',mapped:true}),window:{BALIKAN_ROWS:[row],setTimeout(){}},BALIKAN_STATE:{autoCheckOnScan:true},document:{querySelector:()=>input},saveBalikanSearchHistory(){},getBalikanActiveSheetName:()=> 'TRIP 7',renderBalikanTable(){},toggleBalikanCheck:async(...args)=>checked.push(args),showToast(){},toast(){},setTimeout(){},console});
  vm.runInContext(main.slice(main.indexOf('async function handleBalikanScanResult'),main.indexOf('\n',main.indexOf('async function handleBalikanScanResult'))),context);await context.handleBalikanScanResult('8991234567890');assert.equal(input.value,'GT-LRRK-B');assert.deepEqual(checked,[['TRIP 7',12,true]]);
 });
-test('closing the scanner during camera startup releases the late camera without processing its result',async()=>{
- let start,stops=0,clears=0,processed=0;const modal={hidden:true},state={generation:0,isScannerRunning:false,isClosing:false,hasScanned:false,resultHandler:()=>processed++};
+function scannerHarness(Scanner,{camera=true,page='search'}={}){
+ const status={textContent:'',classList:{toggle(){}}},modal={hidden:true},retry={hidden:true},readers=[];
+ const host={appendChild(reader){readers.push(reader);}};
+ const state={generation:0,session:null,isScannerRunning:false,isClosing:false,hasScanned:false};
+ const received=[],notices=[];
+ state.resultHandler=value=>received.push(value);
+ const current={page};
+ const document={
+  getElementById(id){return ({scannerModal:modal,'barcode-reader':host,scannerStatus:status,scannerRetryBtn:retry})[id]||null;},
+  createElement(){return {id:'',classList:{add(){}},querySelector(){return null;},querySelectorAll(){return [];},remove(){this.removed=true;}};},
+  body:{classList:{add(){},remove(){}}}
+ };
+ const context=vm.createContext({window:{Html5Qrcode:Scanner},SCANNER_STATE:state,ensureScannerLibrary:async()=>{},navigator:{mediaDevices:camera?{getUserMedia(){}}:undefined},document,getActivePage:()=>current.page,getScannerConfig:()=>({formatsToSupport:[0,1]}),toast:(...args)=>notices.push(args),playScanSuccessFeedback(){},console});
+ vm.runInContext(main.slice(main.indexOf('function scannerStatus'),main.indexOf('function pickQuickResult')),context);
+ return {context,state,modal,received,notices,readers,status,retry,current};
+}
+test('closing during camera startup releases late camera without accepting old results',async()=>{
+ let start,stops=0,clears=0;
  class Scanner{start(_camera,_config,callback){this.callback=callback;return new Promise(resolve=>start=resolve);}async stop(){stops++;}clear(){clears++;}}
- const context=vm.createContext({window:{Html5Qrcode:Scanner},SCANNER_STATE:state,ensureScannerLibrary:async()=>{},navigator:{mediaDevices:{getUserMedia(){}}},document:{getElementById:()=>modal,body:{classList:{add(){},remove(){}}}},getScannerConfig:()=>({formatsToSupport:[0,1]}),toast(){},playScanSuccessFeedback(){},console,setTimeout(){}});
- vm.runInContext(main.slice(main.indexOf('async function openScannerModal'),main.indexOf('function pickQuickResult')),context);const opening=context.openScannerModal();await new Promise(resolve=>setImmediate(resolve));const instance=state.instance;await context.closeScannerModal();start();await opening;await instance.callback('GT-LRRK-B');assert.equal(processed,0);assert.equal(modal.hidden,true);assert.ok(stops>=1);assert.ok(clears>=1);
+ const h=scannerHarness(Scanner),opening=h.context.openScannerModal();
+ await new Promise(resolve=>setImmediate(resolve));const instance=h.state.instance;
+ await h.context.closeScannerModal();start();await opening;await instance.callback('GT-LRRK-B');
+ assert.deepEqual(h.received,[]);assert.equal(h.modal.hidden,true);assert.ok(stops>=1);assert.ok(clears>=1);assert.ok(h.readers[0].removed);
+});
+test('unsupported autofocus does not stop a working rear camera; a match is handled once',async()=>{
+ let scanner,stops=0;
+ class Scanner{constructor(){scanner=this;}async start(_camera,config,callback){this.callback=callback;this.config=config;}getRunningTrackCapabilities(){throw Error('getCapabilities unsupported');}async stop(){stops++;}clear(){}}
+ const h=scannerHarness(Scanner);await h.context.openScannerModal();
+ assert.equal(h.modal.hidden,false);assert.equal(h.state.isScannerRunning,true);
+ assert.equal(scanner.config.videoConstraints.facingMode.ideal,'environment');
+ scanner.callback('000123');scanner.callback('000123');await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(h.received,['000123']);assert.equal(stops,1);assert.equal(h.modal.hidden,true);
+});
+test('overconstrained camera falls back to an unconstrained stream',async()=>{
+ const attempts=[];
+ class Scanner{async start(_camera,config){attempts.push(config);if(attempts.length===1)throw Error('OverconstrainedError');}async stop(){}clear(){}}
+ const h=scannerHarness(Scanner);await h.context.openScannerModal();
+ assert.equal(attempts.length,2);assert.equal(Object.keys(attempts[1].videoConstraints).length,0);
+ assert.equal(h.state.isScannerRunning,true);await h.context.closeScannerModal();
+});
+test('permission denial is actionable, does not re-request permissions, and allows image scan',async()=>{
+ let attempts=0;
+ class Scanner{async start(){attempts++;throw Error('NotAllowedError: Permission denied');}async scanFile(){return 'GT-LRRK-B';}async stop(){}clear(){}}
+ const h=scannerHarness(Scanner);await h.context.openScannerModal();
+ assert.equal(attempts,1);assert.equal(h.modal.hidden,false);assert.equal(h.retry.hidden,false);
+ assert.match(h.status.textContent,/Izin kamera ditolak/);
+ await h.context.openScannerModal({name:'barcode.png'});assert.deepEqual(h.received,['GT-LRRK-B']);assert.equal(h.modal.hidden,true);
+});
+test('file scanning works without mediaDevices and does not start camera',async()=>{
+ class Scanner{async start(){assert.fail('camera should not start');}async scanFile(){return '0000123';}async stop(){}clear(){}}
+ const h=scannerHarness(Scanner,{camera:false});await h.context.openScannerModal();
+ assert.match(h.status.textContent,/Kamera tidak tersedia/);assert.equal(h.modal.hidden,false);
+ await h.context.openScannerModal({name:'barcode.png'});assert.deepEqual(h.received,['0000123']);
+});
+test('a code detected during startup is processed after startup and camera cleanup',async()=>{
+ let stops=0;
+ class Scanner{async start(_camera,_config,callback){callback('EARLY-SKU');}async stop(){stops++;}clear(){}}
+ const h=scannerHarness(Scanner);await h.context.openScannerModal();
+ assert.deepEqual(h.received,['EARLY-SKU']);assert.equal(stops,1);assert.equal(h.modal.hidden,true);
+});
+test('closing and reopening while a permission request is pending keeps new camera alive',async()=>{
+ const pending=[],instances=[];
+ class Scanner{constructor(id){this.id=id;instances.push(this);}start(_camera,_config,callback){this.callback=callback;return new Promise(resolve=>pending.push(resolve));}async stop(){this.stopped=true;}clear(){this.cleared=true;}}
+ const h=scannerHarness(Scanner);const first=h.context.openScannerModal();await new Promise(resolve=>setImmediate(resolve));await h.context.closeScannerModal();
+ const second=h.context.openScannerModal();await new Promise(resolve=>setImmediate(resolve));
+ assert.notEqual(instances[0].id,instances[1].id);pending[1]();await second;pending[0]();await first;
+ assert.equal(instances[0].stopped,true);assert.equal(instances[1].stopped,undefined);assert.equal(h.state.instance,instances[1]);assert.equal(h.modal.hidden,false);
+ await h.context.closeScannerModal();
+});
+test('a same-page rerender does not close the Movement or Balikan scanner',()=>{
+ const source=main.slice(main.indexOf('function showPage(page)'),main.indexOf('function showPage(page)')+1600);
+ assert.match(source,/SCANNER_STATE.session.ownerPage!==page/);
+ assert.doesNotMatch(source,/if\(page!==["']search["']\)closeScannerModal/);
 });

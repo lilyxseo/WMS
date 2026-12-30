@@ -63,7 +63,7 @@ if(mode==='in'||mode==='out')rerenderTableWithScrollRestore(mode,true);
 },180);
 const BARCODE_STATE={barcodeToSku:new Map(),barcodeToName:new Map(),loaded:false,updatedAt:0};
 const SEARCH_STATE={inputValue:"",filterValue:"",page:1,pageSize:50,minChars:2,debounceMs:250,debounceTimer:null,idleTimer:null,abortController:null,runToken:0,lastRenderedHtml:"",completedQuery:null,completedSource:null};
-const SCANNER_STATE={generation:0,instance:null,isScannerRunning:false,isClosing:false,hasScanned:false,targetInputId:"searchInput",resultHandler:null,lastSearchSku:"",lastSearchNavigationAt:0,libraryPromise:null};
+const SCANNER_STATE={generation:0,session:null,instance:null,isScannerRunning:false,isClosing:false,hasScanned:false,targetInputId:"searchInput",resultHandler:null,lastSearchSku:"",lastSearchNavigationAt:0,libraryPromise:null};
 const SEARCH_SCAN_NAVIGATION_LOCK_MS=750;
 const PAGE_REQUEST_TIMEOUT_MS=12000;
 function pageLog(page,event,detail){const suffix=detail===undefined?'':` ${typeof detail==='object'?JSON.stringify(detail):detail}`;console.info(`[${page}] ${event}${suffix}`);}
@@ -825,6 +825,9 @@ initBalikanAutoCheckPreference();syncBalikanAutoCheckToggle();
 document.getElementById("scannerCloseBtn")?.addEventListener("click",closeScannerModal);
 document.getElementById("scannerCloseBtnText")?.addEventListener("click",closeScannerModal);
 document.querySelector("[data-scanner-close]")?.addEventListener("click",closeScannerModal);
+document.getElementById("scannerRetryBtn")?.addEventListener("click",()=>openScannerModal());
+document.getElementById("scannerFileBtn")?.addEventListener("click",()=>document.getElementById("scannerFileInput")?.click());
+document.getElementById("scannerFileInput")?.addEventListener("change",event=>{const file=event.target.files?.[0];event.target.value='';if(file)void openScannerModal(file);});
 window.addEventListener("keydown",handleSearchShortcuts);
 const clearHistoryBtn=document.getElementById("clearSearchHistory");
 clearHistoryBtn?.addEventListener("click",clearSearchHistory);
@@ -873,7 +876,7 @@ if(getActivePage()===page)rerenderCurrentPage({force:true});
 renderPageDataStatus(page);
 });return state.promise;
 }
-function showPage(page){syncBalikanShortcutListeners(page==="balikan-store");if(page!=='history-gt'){historyGtController?.dispose();historyGtController=null;}if(page!=='riwayat-gudang'){inventoryHistoryController?.dispose();inventoryHistoryController=null;}if(page!=='orderan-gt'&&page!=='detail'){gtOrdersController?.dispose();gtOrdersController=null;}if(page!=='advance-search'){advanceSearchController?.dispose();advanceSearchController=null;}if(page==='file-manager')if(page!=='anomaly'){warningEvidenceController?.dispose();warningEvidenceController=null;}if(page!=='detail'){skuCatalogPhotoController?.dispose();skuCatalogPhotoController=null;}if(page==='balikan-store')setupBalikanEntry();if(page!=="search")closeScannerModal();
+function showPage(page){syncBalikanShortcutListeners(page==="balikan-store");if(page!=='history-gt'){historyGtController?.dispose();historyGtController=null;}if(page!=='riwayat-gudang'){inventoryHistoryController?.dispose();inventoryHistoryController=null;}if(page!=='orderan-gt'&&page!=='detail'){gtOrdersController?.dispose();gtOrdersController=null;}if(page!=='advance-search'){advanceSearchController?.dispose();advanceSearchController=null;}if(page==='file-manager')if(page!=='anomaly'){warningEvidenceController?.dispose();warningEvidenceController=null;}if(page!=='detail'){skuCatalogPhotoController?.dispose();skuCatalogPhotoController=null;}if(page==='balikan-store')setupBalikanEntry();if(SCANNER_STATE.session&&SCANNER_STATE.session.ownerPage!==page)void closeScannerModal();
 document.querySelectorAll(".page").forEach(p=>p.classList.add("hidden"));document.getElementById(`page-${page}`)?.classList.remove("hidden");
 document.querySelectorAll(".side-link[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===page||(page==="barang-reject"&&b.dataset.page===getBarangRejectNavPage())));
 syncActiveSidebarParent(page);invalidateInactiveTransactionRequests(page);setMainContentLoading(false);
@@ -1926,9 +1929,8 @@ const config={
 fps:15,
 qrbox:(viewfinderWidth,viewfinderHeight)=>{
 const minEdge=Math.min(viewfinderWidth,viewfinderHeight);
-return {width:Math.floor(viewfinderWidth*0.9),height:Math.floor(minEdge*0.65)};
+return {width:Math.floor(viewfinderWidth*0.9),height:Math.floor(minEdge*0.8)};
 },
-aspectRatio:1.333334,
 disableFlip:false,
 useBarCodeDetectorIfSupported:false
 };
@@ -1937,9 +1939,7 @@ return config;
 }
 
 function playScanSuccessFeedback(){
-if(navigator.vibrate){
-navigator.vibrate(100);
-}
+try{navigator.vibrate?.(100);}catch{}
 }
 function cleanScannedSku(text){
 return normalizeScanValue(text);
@@ -2015,72 +2015,139 @@ SCANNER_STATE.targetInputId=targetInputId;
 SCANNER_STATE.resultHandler=typeof onResult==="function"?onResult:handleSearchScanResult;
 return openScannerModal();
 }
-async function openScannerModal(){
-if(SCANNER_STATE.isScannerRunning)return;
-const generation=++SCANNER_STATE.generation;
-try{await ensureScannerLibrary();}catch(err){toast(err?.message||"Scanner belum tersedia.","error");return;}
-if(generation!==SCANNER_STATE.generation)return;
-if(!navigator.mediaDevices?.getUserMedia){toast("Kamera tidak didukung browser ini. Gunakan browser terbaru melalui HTTPS.","error");return;}
-const modal=document.getElementById("scannerModal"),readerId="barcode-reader";
-if(!modal||SCANNER_STATE.isScannerRunning)return;
-modal.hidden=false;
-document.body.classList.add("scanner-modal-open");
-if(window.lucide)window.lucide.createIcons();
-try{
-const config=getScannerConfig();
-const scanner=new window.Html5Qrcode(readerId,{formatsToSupport:config.formatsToSupport,verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:false}});
-SCANNER_STATE.instance=scanner;
-SCANNER_STATE.isScannerRunning=true;
-SCANNER_STATE.isClosing=false;
-SCANNER_STATE.hasScanned=false;
-let handled=false;
-const onSuccess=async(decodedText)=>{
-if(generation!==SCANNER_STATE.generation||handled||SCANNER_STATE.isClosing||SCANNER_STATE.hasScanned||!decodedText)return;
-handled=true;SCANNER_STATE.hasScanned=true;
-playScanSuccessFeedback();
-const resultHandler=SCANNER_STATE.resultHandler;
-const closePromise=closeScannerModal();
-await closePromise;
-try{await resultHandler?.(decodedText);}catch(error){console.error('Scan result failed',error);toast('Hasil scan belum dapat diproses. Coba lagi.','error');}
-};
-try{
-await scanner.start({facingMode:{exact:"environment"}},config,onSuccess,()=>{});
-}catch(_cameraErr){
-if(generation!==SCANNER_STATE.generation)return;
-await scanner.start({facingMode:"environment"},config,onSuccess,()=>{});
+function scannerStatus(message,isError=false){
+ const status=document.getElementById('scannerStatus');
+ if(status){status.textContent=message;status.classList.toggle('error',isError);}
+ const retry=document.getElementById('scannerRetryBtn');
+ if(retry)retry.hidden=!isError;
 }
-if(generation!==SCANNER_STATE.generation){try{await scanner.stop();scanner.clear();}catch{}return;}
-const capabilities=scanner.getRunningTrackCapabilities?.();
-if(capabilities?.focusMode?.includes('continuous'))await scanner.applyVideoConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
-setTimeout(()=>{
-const video=document.querySelector("#barcode-reader video");
-if(video){
-video.setAttribute("playsinline",true);
-video.setAttribute("webkit-playsinline",true);
-video.muted=true;
-video.autoplay=true;
-video.play().catch(()=>{});
+function scannerCameraError(error){
+ const reason=String(error?.name||'')+' '+String(error?.message||error||'');
+ if(/notallowed|permission|denied|securityerror/i.test(reason))return 'Izin kamera ditolak. Izinkan akses kamera pada browser atau aplikasi, lalu coba lagi.';
+ if(/notfound|devicesnotfound|no camera|overconstrained/i.test(reason))return 'Kamera tidak ditemukan. Coba kamera lain atau scan dari foto.';
+ if(/notreadable|trackstarterror|in use|could not start/i.test(reason))return 'Kamera tidak dapat dibuka. Tutup aplikasi lain yang sedang menggunakan kamera, lalu coba lagi.';
+ return 'Kamera belum dapat dibuka. Coba lagi atau scan dari foto.';
 }
-},300);
-}catch(err){
-if(generation!==SCANNER_STATE.generation)return;
-await closeScannerModal();
-toast(err?.message||"Gagal membuka kamera scanner.","error");
+function scannerSessionCurrent(session){
+ return SCANNER_STATE.session===session&&SCANNER_STATE.generation===session.generation;
 }
+async function releaseScannerSession(session){
+ if(!session||session.pending)return;
+ if(session.releasePromise)return session.releasePromise;
+ session.releasePromise=(async()=>{
+  const videos=Array.from(session.reader.querySelectorAll('video'));
+  const tracks=videos.flatMap(video=>Array.from(video.srcObject?.getTracks?.()||[]));
+  if(session.instance){
+   try{await session.instance.stop();}catch{}
+   try{session.instance.clear();}catch{}
+  }
+  tracks.forEach(track=>{try{track.stop();}catch{}});
+  session.reader.remove();
+ })();
+ return session.releasePromise;
+}
+async function completeScannerResult(session,decodedText){
+ if(!scannerSessionCurrent(session)||session.handled||!String(decodedText??'').trim())return;
+ // html5-qrcode can report a match just before start() settles. Wait for
+ // startup to complete so that the camera can be stopped reliably.
+ if(session.pending){session.earlyResult=decodedText;return;}
+ session.handled=true;SCANNER_STATE.hasScanned=true;
+ playScanSuccessFeedback();
+ const resultHandler=session.resultHandler;
+ await closeScannerModal();
+ if(getActivePage()!==session.ownerPage)return;
+ try{await resultHandler?.(decodedText);}catch(error){console.error('Scan result failed',error);toast('Hasil scan belum dapat diproses. Coba lagi.','error');}
+}
+async function openScannerModal(file=null){
+ if(SCANNER_STATE.isClosing||(!file&&(SCANNER_STATE.session?.pending||SCANNER_STATE.isScannerRunning)))return;
+ const modal=document.getElementById('scannerModal'),host=document.getElementById('barcode-reader');
+ if(!modal||!host)return;
+ const ownerPage=getActivePage(),resultHandler=SCANNER_STATE.resultHandler;
+ if(SCANNER_STATE.session)await closeScannerModal();
+ if(getActivePage()!==ownerPage)return;
+ const generation=++SCANNER_STATE.generation;
+ // Each attempt has its own element. A pending permission request from a
+ // previous attempt must never clear or stop the next attempt's camera.
+ const reader=document.createElement('div'),readerId='barcode-reader-'+generation;
+ reader.id=readerId;reader.className='scanner-session-reader';host.appendChild(reader);
+ const session={generation,ownerPage,resultHandler,reader,instance:null,pending:true,handled:false,earlyResult:null};
+ SCANNER_STATE.session=session;SCANNER_STATE.hasScanned=false;
+ modal.hidden=false;
+ document.body.classList.add('scanner-modal-open');
+ scannerStatus(file?'Membaca barcode dari foto…':'Menyiapkan scanner…');
+ if(window.lucide)window.lucide.createIcons();
+ let started=false;
+ try{
+  await ensureScannerLibrary();
+  if(!scannerSessionCurrent(session))return;
+  if(!file&&!navigator.mediaDevices?.getUserMedia){
+   scannerStatus('Kamera tidak tersedia pada perangkat ini. Gunakan HTTPS atau scan dari foto.',true);
+   return;
+  }
+  const config=getScannerConfig();
+  const scanner=new window.Html5Qrcode(readerId,{formatsToSupport:config.formatsToSupport,verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:false}});
+  session.instance=scanner;SCANNER_STATE.instance=scanner;
+  if(file){
+   session.earlyResult=await scanner.scanFile(file,true);
+  }else{
+   scannerStatus('Mengaktifkan kamera. Izinkan akses jika diminta…');
+   const onSuccess=decodedText=>{void completeScannerResult(session,decodedText);};
+   try{
+    // Prefer the rear camera without requiring it. Higher resolution is
+    // optional, and the generic retry also supports webcams and WebViews.
+    await scanner.start({facingMode:'environment'},{...config,videoConstraints:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}},onSuccess,()=>{});
+   }catch(error){
+    if(!scannerSessionCurrent(session))return;
+    if(/notallowed|permission|denied|securityerror/i.test(String(error?.name||'')+' '+String(error?.message||error)))throw error;
+    await scanner.start({facingMode:'environment'},{...config,videoConstraints:{}},onSuccess,()=>{});
+   }
+   started=true;
+   if(!scannerSessionCurrent(session))return;
+   SCANNER_STATE.isScannerRunning=true;
+   scannerStatus('Arahkan QR atau barcode ke kotak pemindaian.');
+   // Safari/WebViews may expose the method but not implement getCapabilities.
+   // Autofocus is optional; it must never disable a working camera.
+   try{
+    const capabilities=scanner.getRunningTrackCapabilities?.();
+    if(capabilities?.focusMode?.includes('continuous'))Promise.resolve(scanner.applyVideoConstraints?.({advanced:[{focusMode:'continuous'}]})).catch(()=>{});
+   }catch{}
+   const video=reader.querySelector('video');
+   if(video){
+    video.setAttribute('playsinline','');
+    video.setAttribute('webkit-playsinline','');
+    video.muted=true;video.autoplay=true;
+    try{Promise.resolve(video.play()).catch(()=>{});}catch{}
+   }
+  }
+ }catch(error){
+  if(scannerSessionCurrent(session)){
+   console.warn('[Scanner] '+(file?'image decode':'camera startup')+' failed',error);
+   scannerStatus(file?'Barcode tidak terbaca dari foto. Gunakan foto yang lebih jelas atau coba kamera.':session.instance?scannerCameraError(error):'Scanner gagal dimuat. Periksa koneksi lalu coba lagi.',true);
+  }
+ }finally{
+  session.pending=false;
+  if(!scannerSessionCurrent(session)||(!started&&!session.earlyResult)){
+   await releaseScannerSession(session);
+   if(scannerSessionCurrent(session)){SCANNER_STATE.instance=null;SCANNER_STATE.isScannerRunning=false;}
+  }else if(session.earlyResult){
+   await completeScannerResult(session,session.earlyResult);
+  }
+ }
 }
 async function closeScannerModal(){
-++SCANNER_STATE.generation;
-const modal=document.getElementById("scannerModal");
-if(!modal)return;
-SCANNER_STATE.isClosing=true;
-if(SCANNER_STATE.instance&&SCANNER_STATE.isScannerRunning){try{await SCANNER_STATE.instance.stop();}catch(_){}}
-if(SCANNER_STATE.instance){try{await SCANNER_STATE.instance.clear();}catch(_){}}
-SCANNER_STATE.instance=null;
-SCANNER_STATE.isScannerRunning=false;
-SCANNER_STATE.hasScanned=false;
-SCANNER_STATE.isClosing=false;
-modal.hidden=true;
-document.body.classList.remove("scanner-modal-open");
+ const session=SCANNER_STATE.session;
+ if(!session)return;
+ ++SCANNER_STATE.generation;
+ SCANNER_STATE.session=null;SCANNER_STATE.instance=null;
+ SCANNER_STATE.isClosing=true;SCANNER_STATE.isScannerRunning=false;SCANNER_STATE.hasScanned=false;
+ const modal=document.getElementById('scannerModal');
+ if(modal)modal.hidden=true;
+ session.reader.classList.add('scanner-session-disposing');
+ document.body.classList.remove('scanner-modal-open');
+ // Do not wait for an unresolved permission prompt; the startup path will
+ // release its own reader and media tracks as soon as the request settles.
+ try{await releaseScannerSession(session);}
+ finally{SCANNER_STATE.isClosing=false;}
 }
 
 function pickQuickResult(items,query){
@@ -2961,7 +3028,7 @@ function openStokMinusTrace(skuEncoded,keep=false){const sku=decodeURIComponent(
 function renderTraceTable(title,rows){return `<details class='source-card' ${rows.length?'open':''}><summary><span><span class='badge ${badgeClass(title)}'>${esc(title)}</span></span><span>${rows.length} baris</span></summary><div class='source-body'>${renderTable(rows)}</div></details>`;}
 function exportStokMinusCsv(){const cols=["sku","nama","total_masuk","total_keluar","selisih","status"];const lines=[cols.join(',')].concat(getStokMinusFilteredRows().map(r=>[r.sku,r.nama,r.totalMasuk,r.totalKeluar,r.stokEstimate,r.status].map(v=>`"${String(v??"").replaceAll('"','""')}"`).join(',')));const blob=new Blob([lines.join('\n')],{type:'text/csv;charset=utf-8;'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='stok-minus.csv';a.click();URL.revokeObjectURL(a.href);}
 function renderRecentHistory(){const wrap=document.getElementById("recentSearch");if(!wrap)return;const items=getRecentSearches();if(!items.length){wrap.innerHTML="";return;}wrap.innerHTML=`<div class='row recent-searches'>${items.map(x=>`<button class='chip' data-history='${encAttr(x)}'>${esc(x)}</button>`).join("")}</div>`;}
-function handleSearchShortcuts(e){const key=(e.key||"").toLowerCase();if((e.ctrlKey||e.metaKey)&&key==="k"){e.preventDefault();openSearchModal();return;}if(key==="escape"&&searchModalOpen){e.preventDefault();closeSearchModal();}}
+function handleSearchShortcuts(e){const key=(e.key||"").toLowerCase();if(key==="escape"&&SCANNER_STATE.session){e.preventDefault();void closeScannerModal();return;}if((e.ctrlKey||e.metaKey)&&key==="k"){e.preventDefault();openSearchModal();return;}if(key==="escape"&&searchModalOpen){e.preventDefault();closeSearchModal();}}
 function openSearchModal(){prevRouteBeforeSearch=location.pathname||"/";searchModalOpen=true;if(location.pathname!=='/search')navigateTo('/search');setTimeout(()=>searchInput?.focus(),20);renderRecentHistory();}
 function closeSearchModal(){searchModalOpen=false;if(location.pathname==='/search')navigateTo(prevRouteBeforeSearch==='/search'?'/':prevRouteBeforeSearch);}
 function syncSearchModalUi(_open){}

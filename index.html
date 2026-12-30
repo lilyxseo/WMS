@@ -387,8 +387,14 @@
           <button id="scannerCloseBtn" class="icon-btn" type="button" aria-label="Tutup scanner"><i data-lucide="x"></i></button>
         </div>
         <div id="barcode-reader" class="scanner-reader"></div>
-        <div class="scanner-modal-actions"><button id="scannerCloseBtnText" class="btn-ghost" type="button">Tutup scanner</button></div>
-        <p class="scanner-modal-hint">Arahkan QR/barcode ke tengah kotak. Untuk barcode garis, pastikan seluruh garis masuk kotak.</p>
+        <p id="scannerStatus" class="scanner-modal-hint" role="status" aria-live="polite">Menyiapkan scanner…</p>
+        <div class="scanner-modal-actions">
+          <button id="scannerRetryBtn" class="btn-primary" type="button" hidden>Coba kamera lagi</button>
+          <button id="scannerFileBtn" class="btn-ghost" type="button">Scan dari foto</button>
+          <input id="scannerFileInput" type="file" accept="image/*" hidden>
+          <button id="scannerCloseBtnText" class="btn-ghost" type="button">Tutup</button>
+        </div>
+        <p class="scanner-modal-hint">Pastikan seluruh barcode terlihat jelas dan tidak terpotong.</p>
       </div>
     </div>
     <section id="page-detail" class="panel page hidden"><h3 class="page-title">Detail SKU</h3><div id="detail"></div></section>
