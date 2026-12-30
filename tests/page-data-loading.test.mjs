@@ -17,8 +17,8 @@ class Element {
 function routeFixture(){
  const pages=new Map(['dashboard','search','stats','abc-analisis','stok-minus','cycle-count','movement','balikan-store','activity-log','settings','import-pdf-transfer','sheet-input','anomaly'].map(name=>[name,new Element()]));
  for(const root of pages.values()){root.classes.add('hidden');root.innerHTML='<h3>Judul</h3><input class="control">';}
- const pending=new Map(),events=[];
- const ctx=vm.createContext({inventoryHistoryController:null,historyGtController:null,gtOrdersController:null,advanceSearchController:null,warningEvidenceController:null,skuCatalogPhotoController:null,console:{error(){}},window:{__isDataReady:false},document:{getElementById:id=>pages.get(id.replace('page-','')),querySelectorAll:selector=>selector==='.page'?[...pages.values()]:[],createElement:()=>new Element()},LOADED_DETAIL_PAGES:new Set(),DASHBOARD_SUMMARY:{},SEARCH_STATE:{minChars:2},getActivePage:()=>[...pages].find(([,root])=>!root.classes.has('hidden'))?.[0],syncBalikanShortcutListeners(){},setupBalikanEntry(){},closeScannerModal(){},syncActiveSidebarParent(){},invalidateInactiveTransactionRequests(){},setMainContentLoading(){},pageLog(){},renderState(){},restoreSearchResults(){},loadDetailPageData:page=>{events.push('load:'+page);return new Promise((resolve,reject)=>pending.set(page,{resolve,reject}));}});
+ const pending=new Map(),events=[],scannerState={session:null};
+ const ctx=vm.createContext({inventoryHistoryController:null,historyGtController:null,gtOrdersController:null,advanceSearchController:null,warningEvidenceController:null,skuCatalogPhotoController:null,console:{error(){}},window:{__isDataReady:false},document:{getElementById:id=>pages.get(id.replace('page-','')),querySelectorAll:selector=>selector==='.page'?[...pages.values()]:[],createElement:()=>new Element()},LOADED_DETAIL_PAGES:new Set(),DASHBOARD_SUMMARY:{},SEARCH_STATE:{minChars:2},getActivePage:()=>[...pages].find(([,root])=>!root.classes.has('hidden'))?.[0],syncBalikanShortcutListeners(){},setupBalikanEntry(){},SCANNER_STATE:scannerState,closeScannerModal(){scannerState.session=null;},syncActiveSidebarParent(){},invalidateInactiveTransactionRequests(){},setMainContentLoading(){},pageLog(){},renderState(){},restoreSearchResults(){},loadDetailPageData:page=>{events.push('load:'+page);return new Promise((resolve,reject)=>pending.set(page,{resolve,reject}));}});
  ctx.rerenderCurrentPage=()=>{const page=ctx.getActivePage();events.push('render:'+page);const root=pages.get(page);root.innerHTML='<h3>Judul</h3><input class="control">';ctx.renderPageDataStatus(page);};
  vm.runInContext(between('const PAGE_DATA_LOADS=','function pageTitleFromPath'),ctx);
  return {ctx,pages,pending,events};
@@ -31,6 +31,13 @@ test('page structures appear before delayed data, and repeated navigation shares
   await tick();f.ctx.showPage(page);await tick();assert.equal(f.events.filter(x=>x==='load:'+page).length,1);
   f.pending.get(page).resolve();await tick();assert.equal(f.pages.get(page).querySelector(),null);assert.ok(f.ctx.LOADED_DETAIL_PAGES.has(page));
  }
+});
+test('same-page navigation keeps an active scanner; changing pages closes it',async()=>{
+ const f=routeFixture();f.ctx.showPage('movement');
+ const session={ownerPage:'movement'};f.ctx.SCANNER_STATE.session=session;
+ f.ctx.showPage('movement');assert.equal(f.ctx.SCANNER_STATE.session,session);
+ f.ctx.showPage('search');assert.equal(f.ctx.SCANNER_STATE.session,null);
+ await tick();f.pending.get('movement').resolve();await tick();
 });
 test('delayed responses do not rerender or hide the page visited afterward',async()=>{
  const f=routeFixture();f.ctx.showPage('movement');await tick();f.ctx.showPage('search');const before=f.events.length;
