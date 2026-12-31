@@ -2,6 +2,7 @@
 // confirms a verified Developer profile via /api/ai-assistant; the endpoint
 // itself re-checks on every request, so hiding here is only presentation.
 import { getAuthHeaders } from './supabase.js?v=__APP_VERSION__';
+const fmtDate=value=>{const m=String(value||'').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return value;const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));return Number.isNaN(d.getTime())?value:new Intl.DateTimeFormat('id-ID',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(d);};
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -96,7 +97,7 @@ function renderResult(data) {
       <summary>${esc(source.name)} — ${source.rows.length} baris${source.truncated ? ' (ditampilkan 100 pertama)' : ''}${source.error ? ` · gagal: ${esc(source.error)}` : ''}</summary>
       ${source.rows.length ? `<div class="ai-table-wrap"><table class="ai-table"><tbody>${source.rows.slice(0, 20).map(row => `
         <tr><td>${esc(row.sheet || source.name)}${row.rowNumber ? ` #${esc(row.rowNumber)}` : ''}</td>
-        <td>${esc(row.tanggal || row.lokasi_bulky || row.lokasi || row.rakTujuan || '')}</td>
+        <td>${esc(fmtDate(row.tanggal) || row.lokasi_bulky || row.lokasi || row.rakTujuan || '')}</td>
         <td>${esc(row.nama_barang || row.namaBarang || '')}</td>
         <td class="ai-num">${esc(row.qty ?? row.stok_akhir ?? '')}</td></tr>`).join('')}</tbody></table></div>` : ''}
     </details>`).join('');
