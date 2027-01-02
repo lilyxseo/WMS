@@ -78,7 +78,8 @@ async function getSupabaseAuthUser(request, env) {
 
 async function getUserProfileRole(userId, email, env) {
   if (!userId && !email) return '';
-  const { url: supabaseUrl, key } = getSecretSupabaseConfig(env);
+  // users tetap di Supabase walau database utama self-hosted (cutover).
+  const { supabaseUrl, key } = getSecretSupabaseConfig(env);
   const filters = [];
   if (userId) filters.push(`id.eq.${encodeURIComponent(userId)}`);
   if (email) filters.push(`email.eq.${encodeURIComponent(email)}`);
@@ -133,14 +134,16 @@ export async function requirePicRole({ request, env, action = 'CRUD' }) {
 // Strict developer gate for the AI assistant. Unlike isDeveloperRequest,
 // caller-supplied cookies/headers, preview bypass, and unverified JWT claims
 // grant nothing here: Supabase Auth must validate the bearer token and the
-// server-read profile role in `users` must be exactly Developer.
+// server-read profile role in `users` must be a developer-equivalent role
+// (same set as archiveDeveloperRole: Developer / Mode Development /
+// PIC Inventory — no production user carries the literal Developer role).
 export async function requireVerifiedDeveloper(request, env) {
   const authUser = await getSupabaseAuthUser(request, env);
   if (!authUser?.id) {
     return { ok: false, response: json({ success: false, message: 'Sesi login tidak valid.' }, 401) };
   }
   const role = await getUserProfileRole(authUser.id, authUser.email, env);
-  if (String(role || '').trim().toLowerCase() !== 'developer') {
+  if (!/^(developer|mode development|pic inventory)$/i.test(String(role || '').trim())) {
     return { ok: false, role, response: json({ success: false, message: 'Fitur ini hanya untuk Developer.' }, 403) };
   }
   return { ok: true, user: authUser, role };

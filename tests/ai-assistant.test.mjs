@@ -72,7 +72,7 @@ test('anonymous and cookie-developer requests are rejected', async () => {
 });
 
 test('verified non-developer is forbidden, verified developer passes', async () => {
-  let restore = mockSupabase('PIC Inventory');
+  let restore = mockSupabase('PIC Picker');
   try {
     const res = await handleAiAssistantStatus({
       request: new Request('https://x/api/ai-assistant', { headers: { authorization: 'Bearer token' } }), env: ENV,
@@ -80,7 +80,7 @@ test('verified non-developer is forbidden, verified developer passes', async () 
     assert.equal(res.status, 403);
   } finally { restore(); }
 
-  restore = mockSupabase('Developer');
+  restore = mockSupabase('PIC Inventory');
   try {
     const res = await handleAiAssistantStatus({
       request: new Request('https://x/api/ai-assistant', { headers: { authorization: 'Bearer token' } }), env: ENV,
